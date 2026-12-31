@@ -1,0 +1,5 @@
+target/
+out/
+*.bin
+*.mp4
+*.wav

@@ -1,0 +1,189 @@
+//! Sounds that begin suddenly, what they are like, and noise that sweeps past.
+
+use super::fft::Spectrum;
+use super::level::db;
+use super::{Sound, ev, median};
+use crate::timeline::Event;
+
+pub const HOP: usize = 256;
+const N: usize = 1024;
+
+/// How much new energy arrives in each frame, compared with two frames before.
+pub fn flux(s: &Sound) -> Vec<f32> {
+    let spec = Spectrum::new(N);
+    let mut past: [Vec<f32>; 2] = [vec![0.0; N / 2], vec![0.0; N / 2]];
+    (0..s.mono.len().div_ceil(HOP))
+        .map(|i| {
+            let mag: Vec<f32> = spec.at(&s.mono, i * HOP).iter().map(|m| (1.0 + 100.0 * m).ln()).collect();
+            let old = &past[i % 2];
+            // Neighbouring bins are allowed for, so a voice that wavers is not a new sound.
+            let rise: f32 = (0..N / 2).map(|k| (mag[k] - old[k.saturating_sub(1)..(k + 2).min(N / 2)].iter().fold(0.0f32, |m, v| m.max(*v))).max(0.0)).sum();
+            past[i % 2] = mag;
+            rise
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Hit {
+    pub time: f64,
+    /// dB by which the 50 ms after are over the 50 ms before.
+    pub rise: f64,
+    /// How far it stands out, flux and rise together.
+    pub strength: f64,
+}
+
+fn power(x: &[f32], a: usize, b: usize) -> f64 {
+    let part = x.get(a.min(x.len())..b.min(x.len())).unwrap_or(&[]);
+    // Missing samples are silence, so the sum is divided by the length asked for.
+    part.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / b.saturating_sub(a).max(1) as f64
+}
+
+/// The sample where the sound steps up most, near a frame of the flux.
+fn sharpen(x: &[f32], rate: f64, rough: usize) -> usize {
+    let w = (rate * 0.005) as usize;
+    let from = rough.saturating_sub((rate * 0.03) as usize);
+    let to = (rough + (rate * 0.03) as usize).min(x.len());
+    let step = (w / 5).max(1);
+    let best = (from..to).step_by(step).map(|i| (i, power(x, i, i + w) - power(x, i.saturating_sub(w), i))).max_by(|a, b| a.1.total_cmp(&b.1));
+    best.map_or(rough, |b| b.0)
+}
+
+pub fn hits(s: &Sound, flux: &[f32], floor: f64) -> Vec<Hit> {
+    let rate = s.rate as f64;
+    let typical = median(&flux.iter().map(|v| *v as f64).collect::<Vec<_>>()).unwrap_or(0.0);
+    let mut found: Vec<Hit> = Vec::new();
+    for i in 0..flux.len() {
+        let f = flux[i] as f64;
+        if f < 4.0 || flux[i.saturating_sub(3)..(i + 4).min(flux.len())].iter().any(|v| *v > flux[i]) {
+            continue;
+        }
+        let around: Vec<f64> = flux[i.saturating_sub(22)..(i + 23).min(flux.len())].iter().map(|v| *v as f64).collect();
+        let base = median(&around).unwrap_or(0.0);
+        if f < base * 1.5 + 4.0 {
+            continue;
+        }
+        let at = sharpen(&s.mono, rate, i * HOP);
+        let w = (rate * 0.05) as usize;
+        let after = db(power(&s.mono, at, at + w));
+        let rise = (after - db(power(&s.mono, at.saturating_sub(w), at)).max(floor)).min(60.0);
+        // Loud enough to be heard, and either a step in level or clearly new notes.
+        if after < floor + 3.0 || (rise < 3.0 && f < 2.5 * base.max(typical) + 8.0) {
+            continue;
+        }
+        let time = at as f64 / rate;
+        // Sound already there at the first instant did not begin suddenly: there is no before.
+        if time < 0.05 {
+            continue;
+        }
+        if found.last().is_some_and(|h: &Hit| time - h.time < 0.05) {
+            continue;
+        }
+        let strength = rise.max(0.0) + 12.0 * (f / (base + typical + 4.0)).min(3.0);
+        found.push(Hit { time, rise, strength });
+    }
+    found
+}
+
+/// What a hit is like. Only the characters that the numbers show are named.
+fn character(s: &Sound, spec: &Spectrum, h: Hit) -> (&'static str, String) {
+    let rate = s.rate as f64;
+    let at = (h.time * rate) as usize;
+    let w = (rate * 0.01) as usize;
+    let env: Vec<f64> = (0..150).map(|k| power(&s.mono, at + k * w, at + (k + 1) * w)).collect();
+    let peak = env[..6].iter().fold(0.0f64, |m, v| m.max(*v));
+    // Seconds until it is 20 dB under its top.
+    let dies = env.iter().skip(1).position(|v| *v < peak * 0.01).map_or(1.5, |k| (k + 1) as f64 * 0.01);
+    let mag = spec.at(&s.mono, at + 1024);
+    let p: Vec<f64> = mag.iter().map(|m| (*m as f64).powi(2) + 1e-14).collect();
+    let hz = rate / 2048.0;
+    let total: f64 = p.iter().sum();
+    let low = p[..(220.0 / hz) as usize].iter().sum::<f64>() / total;
+    let top = (8000.0 / hz) as usize;
+    let band = &p[(200.0 / hz) as usize..top];
+    let flat = (band.iter().map(|v| v.ln()).sum::<f64>() / band.len() as f64).exp() / (band.iter().sum::<f64>() / band.len() as f64);
+    let centre = p.iter().enumerate().map(|(k, v)| k as f64 * hz * v).sum::<f64>() / total;
+    let numbers = format!("rises {:.0} dB, dies in {dies:.2} s", h.rise.max(0.0));
+    if low > 0.6 && dies < 0.6 {
+        ("low thump", format!("{numbers}, {:.0}% of it under 220 Hz", low * 100.0))
+    } else if dies <= 0.04 {
+        ("sharp click", format!("{numbers}, centre {centre:.0} Hz"))
+    } else if (0.35..1.45).contains(&dies) && flat < 0.05 && env[30] < peak * 0.4 {
+        ("ringing sound", numbers)
+    } else if flat > 0.3 {
+        (if dies < 0.4 { "short burst of noise" } else { "crash of noise" }, numbers)
+    } else if dies >= 1.45 {
+        // It never fell 20 dB while we listened, so nothing is said about how it dies.
+        ("sound that comes in and stays", format!("rises {:.0} dB, centre {centre:.0} Hz", h.rise))
+    } else {
+        ("sudden sound", format!("{numbers}, centre {centre:.0} Hz"))
+    }
+}
+
+/// Every hit is kept for the caller; only the ones that stand out are told.
+pub fn tell(s: &Sound, hits: &[Hit], out: &mut Vec<Event>) {
+    let seconds = s.mono.len() as f64 / s.rate as f64;
+    let room = ((seconds / 30.0 * 8.0).ceil() as usize).max(4);
+    let mut best: Vec<Hit> = hits.iter().filter(|h| h.rise >= 7.0).copied().collect();
+    best.sort_by(|a, b| b.strength.total_cmp(&a.strength));
+    let spec = Spectrum::new(2048);
+    let mut told: Vec<f64> = Vec::new();
+    for h in best {
+        if told.len() >= room || told.iter().any(|t| (t - h.time).abs() < 0.8) {
+            continue;
+        }
+        told.push(h.time);
+        let (what, numbers) = character(s, &spec, h);
+        // The step in level decides most of it, the newness of the sound the rest.
+        let weight = (0.1 + h.rise / 30.0 + (h.strength - h.rise) / 360.0).min(0.95) as f32;
+        out.push(ev(h.time, h.time, "hit", weight, format!("a {what} ({numbers})")));
+    }
+}
+
+/// Noise that comes up, passes and goes, with its direction when the middle pitch moves.
+pub fn whooshes(s: &Sound, floor: f64, out: &mut Vec<Event>) {
+    const STEP: usize = 512;
+    let spec = Spectrum::new(N);
+    let hz = s.rate as f64 / N as f64;
+    let (a, b) = ((200.0 / hz) as usize, (8000.0 / hz) as usize);
+    // (noise like, level in dB, centre in Hz)
+    let frames: Vec<(bool, f64, f64)> = (0..s.mono.len() / STEP)
+        .map(|i| {
+            let p: Vec<f64> = spec.at(&s.mono, i * STEP)[a..b].iter().map(|m| (*m as f64).powi(2) + 1e-14).collect();
+            let mean = p.iter().sum::<f64>() / p.len() as f64;
+            let flat = (p.iter().map(|v| v.ln()).sum::<f64>() / p.len() as f64).exp() / mean;
+            let centre = p.iter().enumerate().map(|(k, v)| (k + a) as f64 * hz * v).sum::<f64>() / (mean * p.len() as f64);
+            let level = db(power(&s.mono, i * STEP, i * STEP + N));
+            (flat > 0.25 && level > floor + 6.0, level, centre)
+        })
+        .collect();
+    let per = s.rate as f64 / STEP as f64;
+    let mut i = 0;
+    while i < frames.len() {
+        if !frames[i].0 {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < frames.len() && (frames[j].0 || frames.get(j + 1).is_some_and(|f| f.0)) {
+            j += 1;
+        }
+        let run = &frames[i..j];
+        let seconds = run.len() as f64 / per;
+        let top = (0..run.len()).max_by(|x, y| run[*x].1.total_cmp(&run[*y].1)).unwrap_or(0);
+        let edge = (0.15 * per) as usize;
+        let lowest = |x: &[(bool, f64, f64)]| x.iter().fold(f64::INFINITY, |m, f| m.min(f.1));
+        let before = lowest(&frames[i.saturating_sub(edge)..i + 1]);
+        let after = lowest(&frames[j - 1..(j + edge).min(frames.len())]);
+        // It must swell to its top and leave again; a bang jumps there at once.
+        if (0.2..=2.5).contains(&seconds) && top as f64 / per >= 0.08 && run[top].1 - before >= 9.0 && run[top].1 - after >= 9.0 {
+            let third = (run.len() / 3).max(1);
+            let mid = |x: &[(bool, f64, f64)]| median(&x.iter().map(|f| f.2).collect::<Vec<_>>()).unwrap_or(1.0);
+            let (first, last) = (mid(&run[..third]), mid(&run[run.len() - third..]));
+            let way = if last > first * 1.4 { " sweeping up" } else if first > last * 1.4 { " sweeping down" } else { "" };
+            let start = i as f64 / per;
+            out.push(ev(start, start + seconds, "whoosh", 0.6, format!("a whoosh{way} (noise that swells and passes, centre {first:.0} to {last:.0} Hz)")));
+        }
+        i = j.max(i + 1);
+    }
+}

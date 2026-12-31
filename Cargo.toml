@@ -1,0 +1,22 @@
+[package]
+name = "die-audience"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Eyes and ears for a mind that reads: turns a video into one timeline of what moves, what cuts, what sounds and what is said."
+license = "MIT"
+repository = "https://github.com/DIEAbdulHadi/die-audience"
+keywords = ["video", "audio", "motion", "timeline", "llm"]
+categories = ["command-line-utilities", "multimedia::video", "multimedia::audio"]
+
+[[bin]]
+name = "audience"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+lto = "thin"
+
+[profile.dev]
+opt-level = 2
