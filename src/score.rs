@@ -12,8 +12,8 @@ const FAINT: Rgb = [70, 62, 84];
 const VIOLET: Rgb = [150, 120, 255];
 const PINK: Rgb = [255, 110, 180];
 
-pub fn draw(seen: Option<&Seen>, heard: &Heard, print: Option<&Voiceprint>, from: f64, to: f64) -> Canvas {
-    let mut c = Canvas::new((LEFT + WIDE + 16) as usize, 560, PAPER);
+pub fn draw(seen: Option<&Seen>, heard: &Heard, print: Option<&Voiceprint>, pulse: &[f32], from: f64, to: f64) -> Canvas {
+    let mut c = Canvas::new((LEFT + WIDE + 16) as usize, 640, PAPER);
     let long = (to - from).max(0.001);
     let x = |t: f64| LEFT + ((t - from) / long * WIDE as f64) as i32;
     let name = |c: &mut Canvas, y: i32, words: &str| c.text(6, y, 2, INK, words);
@@ -22,7 +22,7 @@ pub fn draw(seen: Option<&Seen>, heard: &Heard, print: Option<&Voiceprint>, from
     let step = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 300.0, 600.0].into_iter().find(|s| long / s <= 20.0).unwrap_or(1800.0);
     let mut t = (from / step).ceil() * step;
     while t <= to {
-        c.fill(x(t), 24, 1, 520, FAINT);
+        c.fill(x(t), 24, 1, 600, FAINT);
         let label = if step < 1.0 { format!("{t:.2}") } else { format!("{}:{:02}", t as u64 / 60, t as u64 % 60) };
         c.text(x(t) + 3, 6, 2, INK, &label);
         t += step;
@@ -75,6 +75,12 @@ pub fn draw(seen: Option<&Seen>, heard: &Heard, print: Option<&Voiceprint>, from
         for t in heard.beats.iter().filter(|t| (from..to).contains(*t)) {
             c.disc(x(*t) as f32, 534.0, 3.0, VIOLET);
         }
+    }
+    name(&mut c, 586, "FEEL");
+    for i in 0..WIDE {
+        let v = pulse.get(i as usize * pulse.len() / WIDE as usize).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+        let high = (v * 70.0) as i32;
+        c.fill(LEFT + i, 622 - high, 1, high + 1, [0, 1, 2].map(|n| (VIOLET[n] as f32 + (PINK[n] as f32 - VIOLET[n] as f32) * v) as u8));
     }
     c
 }

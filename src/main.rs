@@ -3,6 +3,8 @@
 mod draw;
 mod ears;
 mod eyes;
+mod feel;
+mod live;
 mod media;
 mod prompt;
 mod score;
@@ -15,9 +17,13 @@ use timeline::{Event, stamp};
 const LONGEST: f64 = 1800.0;
 
 const HELP: &str = "audience FILM [options]
+audience --live TITLE [options]
 
 Watches every frame, listens to the sound, and writes one timeline of both.
 
+  --live TITLE   watch a window that is open now, and hear what this computer plays (Windows)
+  --for S        how many seconds to watch it (default 30)
+  --area X,Y,W,H only this part of the window, in its own points
   --out DIR      where the pictures and the timeline go (default: FILM-seen, beside you)
   --looks N      how many looks at most (default: by length, 12 to 60)
   --from S       begin here, in seconds
@@ -38,16 +44,25 @@ struct Ask {
     all: bool,
     prompt: bool,
     fit: Option<usize>,
+    live: Option<live::Seat>,
 }
 
 fn ask() -> media::Result<Ask> {
-    let mut a = Ask { film: PathBuf::new(), out: None, looks: None, from: 0.0, to: None, words: None, all: false, prompt: false, fit: None };
+    let mut a = Ask { film: PathBuf::new(), out: None, looks: None, from: 0.0, to: None, words: None, all: false, prompt: false, fit: None, live: None };
+    let (mut window, mut seconds, mut area) = (None, 30.0, None);
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         let name = arg.to_string_lossy().into_owned();
         let mut value = || args.next().ok_or(format!("{name} needs a value"));
         let number = |v: std::ffi::OsString| v.to_string_lossy().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or(format!("{name} needs a number"));
         match name.as_str() {
+            "--live" => window = Some(value()?.to_string_lossy().trim().to_string()).filter(|w| !w.is_empty()),
+            "--for" => seconds = number(value()?)?.clamp(1.0, LONGEST),
+            "--area" => {
+                let v = value()?.to_string_lossy().into_owned();
+                let n: Vec<u32> = v.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+                area = Some(<[u32; 4]>::try_from(n).ok().filter(|a| a[2] > 15 && a[3] > 15).ok_or("--area needs left,top,width,height")?);
+            }
             "--out" => a.out = Some(value()?.into()),
             "--looks" => a.looks = Some(number(value()?)?.clamp(1.0, 400.0) as usize),
             "--from" => a.from = number(value()?)?,
@@ -61,6 +76,13 @@ fn ask() -> media::Result<Ask> {
             _ if a.film.as_os_str().is_empty() => a.film = arg.into(),
             _ => return Err(format!("one film at a time\n\n{HELP}")),
         }
+    }
+    if let Some(window) = window {
+        if !a.film.as_os_str().is_empty() {
+            return Err("a film or a window, not both".into());
+        }
+        a.film = "live".into();
+        a.live = Some(live::Seat { window, seconds, area });
     }
     if a.film.as_os_str().is_empty() { Err(HELP.into()) } else { Ok(a) }
 }
@@ -98,8 +120,14 @@ fn run(a: &Ask) -> media::Result<()> {
     }
     let together = seen.as_ref().and_then(|s| rhythm(s, &heard, a.from, to));
     let print = if info.sound { Some(ears::voiceprint(&a.film, piece)?) } else { None };
+    let pulse = {
+        const RATE: u32 = 8000;
+        let sound = if info.sound { Some(media::sound(&a.film, RATE, 1, piece)?) } else { None };
+        feel::pulse(seen.as_ref(), sound.as_deref().map(|s| (s, RATE)), to - a.from)
+    };
+    events.extend(pulse.events(a.from));
     let sheet = out.join("score.jpg");
-    score::draw(seen.as_ref(), &heard, print.as_ref(), a.from, to).save(&sheet)?;
+    score::draw(seen.as_ref(), &heard, print.as_ref(), &pulse.line, a.from, to).save(&sheet)?;
     pictures.insert(0, sheet);
     timeline::sort(&mut events);
 
@@ -113,6 +141,9 @@ fn run(a: &Ask) -> media::Result<()> {
         text += &format!("ATTENTION: the pictures end at {}, the file may be damaged\n", stamp(a.from + end));
     }
     if let Some(t) = together {
+        text += &format!("{t}\n");
+    }
+    if let Some(t) = pulse.sentence(a.from) {
         text += &format!("{t}\n");
     }
     let head = text.clone();
@@ -163,8 +194,17 @@ fn write(to: &Path, text: &str) -> media::Result<()> {
     std::fs::write(to, text).map_err(|e| format!("{}: {e}", to.display()))
 }
 
+/// A window is watched first and becomes a film; from there on both ways are one.
+fn sit_down(mut a: Ask) -> media::Result<()> {
+    let recording = a.live.take().map(|seat| live::watch(&seat)).transpose()?;
+    if let Some(r) = &recording {
+        a.film = r.film.clone();
+    }
+    run(&a)
+}
+
 fn main() {
-    if let Err(e) = ask().and_then(|a| run(&a)) {
+    if let Err(e) = ask().and_then(sit_down) {
         let help = e == HELP;
         eprintln!("{e}");
         std::process::exit(if help { 0 } else { 1 });

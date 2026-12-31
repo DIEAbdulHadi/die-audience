@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- `--live TITLE` watches an open window and hears what the computer plays, with `--for` and `--area`. Windows only for now.
+- Feel: where a film is calm, builds, peaks and lets go, and why. New lines in the timeline, a line at the top and a curve in `score.jpg`.
+
 ## 0.2.0
 
 - `--prompt` writes `prompt.md`: how to read the timeline, the timeline itself and a place for your question. `--fit N` keeps it within N characters.

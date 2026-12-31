@@ -9,6 +9,7 @@ The code in `src/` was written for this project. It stands on ideas and tools fr
 | Loudness | Recommendation ITU-R BS.1770 |
 | Pitch | A. de Cheveigné and H. Kawahara, "YIN, a fundamental frequency estimator for speech and music", 2002 |
 | Beats | dynamic programming over onset strength, as described by D. Ellis, "Beat Tracking by Dynamic Programming", 2007 |
+| Feel | the idea that sound energy, movement and the pace of cuts raise a viewer's excitement: A. Hanjalic and L.-Q. Xu, "Affective video content representation and modeling", 2005. The formula here is my own |
 
 ## Tools it calls
 

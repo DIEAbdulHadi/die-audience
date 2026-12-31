@@ -54,9 +54,28 @@ audience film.mp4 --from 4 --to 5.5 --looks 30
 | `--looks N` | about how many looks |
 | `--from S`, `--to S` | only this piece, in seconds |
 | `--words MODEL` | a whisper.cpp model file, to hear the words too |
+| `--live TITLE` | watch an open window instead of a file (Windows) |
+| `--for S` | how many seconds to watch it, 30 if you say nothing |
+| `--area X,Y,W,H` | only this part of the window |
 | `--all` | print the small things too |
 | `--prompt` | also write `prompt.md`, ready to paste |
 | `--fit N` | keep `prompt.md` within N characters |
+
+## Watch what is playing right now
+
+A film does not have to be a file. Let it play in a browser, a player or a call, and sit down in front of it:
+
+```
+audience --live "part of the window title" --for 30
+```
+
+It watches that one window and hears what the computer plays, once and at the speed it runs, the way a person would. Every picture and every packet of sound carries the time of the same clock, so a flash and its beep land together (within 0.06 seconds in my tests). When the timeline is written, the recording is deleted.
+
+It looks at the window and not at the page, so the browser does not matter. I tried Chrome and Edge. Three things to know:
+
+* Windows only for now, with ffmpeg 8.1 or newer.
+* The window has to be in front. Browsers stop painting a page that is covered. The small picture-in-picture window of a browser stays in front by itself: `audience --live "Picture in picture"`.
+* It hears everything the computer plays, so close the other noisy things first. Watch only what you are allowed to.
 
 ## Use it with any assistant
 
@@ -108,6 +127,13 @@ The line on a picture is the way something went until the next look, from violet
 - stretches that sound like a voice, and sound that travels from left to right
 - the words that are said, with their times, if you give it a [whisper.cpp model](https://huggingface.co/ggerganov/whisper.cpp)
 
+**Feel**
+
+- where the film is calm, where it builds, where it peaks and where it lets go, and what does it: louder, more movement, quicker cuts
+- the strongest and the calmest moment, at the top of the report, and the whole curve at the bottom of `score.jpg`
+
+The first film it felt was one of my own, about a storm. The report said: strongest at 4.8 seconds. The big storm comes at 52. That is now being repaired.
+
 **Both together**
 
 - how many cuts fall on the start of a sound or on the beat, next to how many would do so by chance
@@ -126,6 +152,7 @@ Eleven films is a small test. If it gets one of yours wrong, open an issue with 
 ## What it cannot do
 
 - It has no idea what a thing is. "Something orange, 5% of the picture" is as far as it goes. The model that looks at the sheets has to say that it is a ball.
+- The feel line says how awake a film keeps you, from sound, movement and cuts. It does not know whether a scene is sad or funny, and a silent stare that makes you hold your breath counts as calm.
 - Two things of the same colour that cross each other can swap paths.
 - A very fast camera swing is told as many things that move the same way.
 - A main tone is told only from 200 Hz up, and only one: not the chord, not the colour of the sound.

@@ -5,6 +5,14 @@
 pub enum Sense {
     Eyes,
     Ears,
+    /// Neither saw nor heard it alone: what sound, movement and cuts do together.
+    Feel,
+}
+
+impl Sense {
+    pub fn name(self) -> &'static str {
+        ["eyes", "ears", "feel"][self as usize]
+    }
 }
 
 /// Something noticed. `start == end` means a moment, otherwise it lasted.
@@ -28,7 +36,7 @@ impl Event {
 
     pub fn line(&self) -> String {
         let when = if self.end - self.start < 0.0005 { stamp(self.start) } else { format!("{} to {}", stamp(self.start), stamp(self.end)) };
-        let sense = if self.sense == Sense::Eyes { "see " } else { "hear" };
+        let sense = ["see ", "hear", "feel"][self.sense as usize];
         format!("{when:<20} {sense}  {:<9} {}", self.kind, self.text)
     }
 }
@@ -51,7 +59,7 @@ pub fn json(events: &[Event]) -> String {
                 "{{\"start\":{:.3},\"end\":{:.3},\"sense\":\"{}\",\"kind\":{},\"text\":{},\"weight\":{:.2}}}",
                 e.start,
                 e.end,
-                if e.sense == Sense::Eyes { "eyes" } else { "ears" },
+                e.sense.name(),
                 quote(e.kind),
                 quote(&e.text),
                 e.weight
