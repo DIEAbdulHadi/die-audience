@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- `--eye` watches with a living eye: one sharp point that rests, jumps, follows what moves and gets bored of what it knows. It writes `eye.mp4`, the film as this eye had it, and its way goes into the timeline as `look` and `new`.
+- A sudden sound makes the eye look sooner.
+
 ## 0.3.0
 
 - `--live TITLE` watches an open window and hears what the computer plays, with `--for` and `--area`. Windows only for now.

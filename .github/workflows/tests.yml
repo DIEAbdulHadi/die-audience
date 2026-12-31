@@ -32,7 +32,8 @@ jobs:
       - name: a film with one cut at 2 seconds and a tone
         run: |
           ffmpeg -v error -f lavfi -i testsrc=d=2:s=640x360:r=30 -f lavfi -i mandelbrot=s=640x360:r=30 -f lavfi -i sine=440:d=4 -filter_complex "[1:v]trim=duration=2,setpts=PTS-STARTPTS[b];[0:v][b]concat=n=2:v=1[v]" -map "[v]" -map 2:a -t 4 film.mp4
-          cargo run --release --locked -- film.mp4 --out seen
+          cargo run --release --locked -- film.mp4 --out seen --eye --all
           grep -E "0:02.0. +see +cut" seen/timeline.txt
           grep -E "hear +tone.*A4" seen/timeline.txt
-          test -s seen/score.jpg && test -s seen/looks-1.jpg
+          grep -E "see +look" seen/timeline.txt
+          test -s seen/score.jpg && test -s seen/looks-1.jpg && test -s seen/eye.mp4

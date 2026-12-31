@@ -41,6 +41,7 @@ makes a folder `film-seen` with:
 | `score.jpg` | the whole film on one line of time, picture above and sound below |
 | `looks-1.jpg` ... | the chosen moments, with the path of each thing drawn on them |
 | `close-1.jpg` ... | the place that matters in each of them, larger |
+| `eye.mp4` | with `--eye`: the film as the living eye had it |
 
 When a moment needs a closer look, ask for that piece alone:
 
@@ -58,6 +59,7 @@ audience film.mp4 --from 4 --to 5.5 --looks 30
 | `--for S` | how many seconds to watch it, 30 if you say nothing |
 | `--area X,Y,W,H` | only this part of the window |
 | `--all` | print the small things too |
+| `--eye` | also watch with the living eye, see below |
 | `--prompt` | also write `prompt.md`, ready to paste |
 | `--fit N` | keep `prompt.md` within N characters |
 
@@ -76,6 +78,31 @@ It looks at the window and not at the page, so the browser does not matter. I tr
 * Windows only for now, with ffmpeg 8.1 or newer.
 * The window has to be in front. Browsers stop painting a page that is covered. The small picture-in-picture window of a browser stays in front by itself: `audience --live "Picture in picture"`.
 * It hears everything the computer plays, so close the other noisy things first. Watch only what you are allowed to.
+
+## The living eye
+
+A camera sees the whole picture equally sharp, frame after frame. An eye does not. It is sharp in one small place, and the rest is only felt. It rests there for a moment, jumps, and is blind while it jumps. So I built one:
+
+```
+audience film.mp4 --eye
+```
+
+![Four moments of one shot. The ring is where the eye is. First it rests on grain that pours from a jar into a bowl. Then two lines of writing appear at the top, the eye is there and the jar is soft. Then it is back at the grain. At the end it follows the jar as it rises.](docs/eye.jpg)
+
+The ring is where it looks, the violet line is the way it came. When the writing appears, it jumps there, and then it goes back to the grain. Nobody told it to.
+
+How it decides:
+
+* It takes light as contrast and gets used to what stays the same, so a change speaks louder than a bright wall.
+* Every place is compared with its surroundings. When the whole picture moves, no single place shouts.
+* The places compete for the next look. A place it has just looked at gets boring for a second or two.
+* It holds on to a thing that moves and goes along with it.
+* A sudden sound makes it jump sooner.
+* It remembers the scene. When the picture no longer fits, it notes that something new begins.
+
+What it did is in the timeline (`the eye looks top: something changed or moved there`), and `eye.mp4` shows it: sharp where it looked, soft everywhere else. The pink line at the bottom grows when the picture surprises it. `eye.mp4` is a copy of your film with its sound, so with `--live` delete it when you are done.
+
+It is made after how eyes work. I have not compared it with recordings of where people look, so take it as one possible viewer, not as proof of what an audience will see. It goes to change and contrast, and it does not know a face from a wall.
 
 ## Use it with any assistant
 
@@ -118,6 +145,7 @@ The line on a picture is the way something went until the next look, from violet
 - the camera: push in, pull back, pan, roll
 - things that appear, go away or change on the spot
 - stillness, and the tiny thing that moves in it, such as a mouse pointer
+- with `--eye`: where a living eye would rest, what it follows, and where something new begins
 
 **Ears**
 
@@ -153,6 +181,7 @@ Eleven films is a small test. If it gets one of yours wrong, open an issue with 
 
 - It has no idea what a thing is. "Something orange, 5% of the picture" is as far as it goes. The model that looks at the sheets has to say that it is a ball.
 - The feel line says how awake a film keeps you, from sound, movement and cuts. It does not know whether a scene is sad or funny, and a silent stare that makes you hold your breath counts as calm.
+- The living eye takes in one place at a time and does not yet put the whole scene together, the way you do without thinking. That is what I want to build next.
 - Two things of the same colour that cross each other can swap paths.
 - A very fast camera swing is told as many things that move the same way.
 - A main tone is told only from 200 Hz up, and only one: not the chord, not the colour of the sound.
@@ -163,7 +192,7 @@ Eleven films is a small test. If it gets one of yours wrong, open an issue with 
 
 ## Tests
 
-`cargo test` makes its own pictures and sounds, so the truth is known: a card that slides 48 points, a camera that turns by 0.025, a click 120 times a minute, white noise that must have no melody.
+`cargo test` makes its own pictures and sounds, so the truth is known: a card that slides 48 points, a camera that turns by 0.025, a click 120 times a minute, white noise that must have no melody, a spot that appears at the edge and has to pull the eye.
 
 ## Take part
 

@@ -2,6 +2,7 @@
 
 pub mod cuts;
 pub mod flow;
+pub mod gaze;
 pub mod looks;
 pub mod tracks;
 pub mod watch;

@@ -10,6 +10,9 @@ The code in `src/` was written for this project. It stands on ideas and tools fr
 | Pitch | A. de Cheveigné and H. Kawahara, "YIN, a fundamental frequency estimator for speech and music", 2002 |
 | Beats | dynamic programming over onset strength, as described by D. Ellis, "Beat Tracking by Dynamic Programming", 2007 |
 | Feel | the idea that sound energy, movement and the pace of cuts raise a viewer's excitement: A. Hanjalic and L.-Q. Xu, "Affective video content representation and modeling", 2005. The formula here is my own |
+| Where the eye goes next | places compared with their surroundings and competing for the next look: L. Itti, C. Koch and E. Niebur, "A model of saliency-based visual attention for rapid scene analysis", 1998. The code and the numbers here are my own |
+| Getting bored of a place | M. Posner and Y. Cohen, "Components of visual orienting", 1984 |
+| How long a look and a jump last | [Eye movement in scene viewing](https://en.wikipedia.org/wiki/Eye_movement_in_scene_viewing) (a rest is about 300 ms on average) and the [main sequence](https://pmc.ncbi.nlm.nih.gov/articles/PMC7880984) of eye jumps. Studies differ on the exact numbers |
 
 ## Tools it calls
 
