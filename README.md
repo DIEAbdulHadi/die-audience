@@ -87,9 +87,9 @@ A camera sees the whole picture equally sharp, frame after frame. An eye does no
 audience film.mp4 --eye
 ```
 
-![Four moments of one shot. The ring is where the eye is. First it rests on grain that pours from a jar into a bowl. Then two lines of writing appear at the top, the eye is there and the jar is soft. Then it is back at the grain. At the end it follows the jar as it rises.](docs/eye.jpg)
+![Four moments of a painted summer field. The ring is where the eye is. A paper plane comes in from the left, and the ring goes along with it across the sky. A red balloon rises out of the grass, and the ring is there. At the end it is high in the sky with the balloon.](docs/eye.jpg)
 
-The ring is where it looks, the violet line is the way it came. When the writing appears, it jumps there, and then it goes back to the grain. Nobody told it to.
+The ring is where it looks, the violet line is the way it came. It finds the paper plane, goes along with it, and when the balloon rises from the grass it jumps there. Nobody told it to.
 
 How it decides:
 

@@ -175,14 +175,21 @@ fn run(a: &Ask) -> media::Result<()> {
     }
     write(&out.join("timeline.txt"), &text)?;
     write(&out.join("timeline.json"), &timeline::json(&events))?;
-    print!("{text}");
+    say(&text);
     if a.prompt {
         let names: Vec<String> = pictures.iter().filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned())).collect();
         let to = out.join("prompt.md");
         write(&to, &prompt::prompt(&head, &told, &names, a.fit)?)?;
-        println!("\nTo paste into an assistant: {}", to.display());
+        say(&format!("\nTo paste into an assistant: {}\n", to.display()));
     }
     Ok(())
+}
+
+/// Whoever reads the answer may stop early (`audience film.mp4 | head`). That is no error: the files are written.
+fn say(text: &str) {
+    use std::io::Write;
+    let mut out = std::io::stdout();
+    let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
 }
 
 /// Do the cuts fall on the sound? Only worth saying next to what pure chance would do.

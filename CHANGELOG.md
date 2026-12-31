@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Fixed: it stopped with an error when the program reading its output closed early, as in `audience film.mp4 | head`.
+- A new example for the living eye.
+
 ## 0.4.0
 
 - `--eye` watches with a living eye: one sharp point that rests, jumps, follows what moves and gets bored of what it knows. It writes `eye.mp4`, the film as this eye had it, and its way goes into the timeline as `look` and `new`.
