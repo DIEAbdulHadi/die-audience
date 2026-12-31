@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- `--ear` listens with a living ear: 40 bands for each ear that tire of what stays, the side of every sound from its first arrival, and attention for one sound at a time. Its way goes into the timeline as `listen`.
+- `--eye --ear` together: the eye is called by the sounds the ear turned to.
+
 ## 0.4.1
 
 - Fixed: it stopped with an error when the program reading its output closed early, as in `audience film.mp4 | head`.

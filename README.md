@@ -60,6 +60,7 @@ audience film.mp4 --from 4 --to 5.5 --looks 30
 | `--area X,Y,W,H` | only this part of the window |
 | `--all` | print the small things too |
 | `--eye` | also watch with the living eye, see below |
+| `--ear` | also listen with the living ear, see below |
 | `--prompt` | also write `prompt.md`, ready to paste |
 | `--fit N` | keep `prompt.md` within N characters |
 
@@ -97,12 +98,30 @@ How it decides:
 * Every place is compared with its surroundings. When the whole picture moves, no single place shouts.
 * The places compete for the next look. A place it has just looked at gets boring for a second or two.
 * It holds on to a thing that moves and goes along with it.
-* A sudden sound makes it jump sooner.
+* A sudden sound makes it jump sooner. With `--ear` too, it is called by the sounds the ear turned to.
 * It remembers the scene. When the picture no longer fits, it notes that something new begins.
 
 What it did is in the timeline (`the eye looks top: something changed or moved there`), and `eye.mp4` shows it: sharp where it looked, soft everywhere else. The pink line at the bottom grows when the picture surprises it. `eye.mp4` is a copy of your film with its sound, so with `--live` delete it when you are done.
 
 It is made after how eyes work. I have not compared it with recordings of where people look, so take it as one possible viewer, not as proof of what an audience will see. It goes to change and contrast, and it does not know a face from a wall.
+
+## The living ear
+
+An ear does not hear a wave. It hears many pitches side by side, it notices what begins far more than what stays, and it knows from which side a sound came. This one works like that:
+
+```
+audience film.mp4 --ear
+```
+
+* 40 bands from low to high for each ear, close together where our ears are fine and wide where they are not.
+* A band gets tired of what stays. A steady hum fades away, and a quiet click over it is heard.
+* Low sounds get their side from which ear heard them first, high sounds from which ear heard them louder. Only the first arrival is asked, so an echo does not move the sound.
+* What begins within 30 milliseconds is one sound, unless it clearly comes from two sides at once.
+* It is with one sound at a time, and it lets go when that sound gets dull.
+
+You get lines like `the ear turns to a low sound on the left: it stands out over what goes on`, and one sentence at the top that counts what came from which side. A film with its sound in one channel is heard in the middle.
+
+I tested it with sounds I made, where I know what the right answer is. I have not compared it with what people say they hear, and it does not know a voice from a door.
 
 ## Use it with any assistant
 
@@ -153,6 +172,7 @@ The line on a picture is the way something went until the next look, from violet
 - sounds that begin suddenly, and what they are like: a low thump, a click, a ringing sound, a whoosh. When one tone stands out, its frequency and note
 - a steady beat and its tempo, held notes and melody with note names
 - stretches that sound like a voice, and sound that travels from left to right
+- with `--ear`: which sounds a living ear would turn to, from which side they come, and why
 - the words that are said, with their times, if you give it a [whisper.cpp model](https://huggingface.co/ggerganov/whisper.cpp)
 
 **Feel**

@@ -13,6 +13,8 @@ The code in `src/` was written for this project. It stands on ideas and tools fr
 | Where the eye goes next | places compared with their surroundings and competing for the next look: L. Itti, C. Koch and E. Niebur, "A model of saliency-based visual attention for rapid scene analysis", 1998. The code and the numbers here are my own |
 | Getting bored of a place | M. Posner and Y. Cohen, "Components of visual orienting", 1984 |
 | How long a look and a jump last | [Eye movement in scene viewing](https://en.wikipedia.org/wiki/Eye_movement_in_scene_viewing) (a rest is about 300 ms on average) and the [main sequence](https://pmc.ncbi.nlm.nih.gov/articles/PMC7880984) of eye jumps. Studies differ on the exact numbers |
+| The bands of the ear | gammatone filters on the ERB scale of B. Glasberg and B. Moore, 1990 ([the scale](https://en.wikipedia.org/wiki/Equivalent_rectangular_bandwidth)) |
+| From which side a sound comes | time between the ears for low sounds, level for high ones ([sound localization](https://en.wikipedia.org/wiki/Sound_localization)); only the first arrival counts ([precedence effect](https://en.wikipedia.org/wiki/Precedence_effect)) |
 
 ## Tools it calls
 

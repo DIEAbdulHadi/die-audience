@@ -31,6 +31,7 @@ Watches every frame, listens to the sound, and writes one timeline of both.
   --words MODEL  a whisper.cpp model file, to hear the words too
   --all          print the small things too
   --eye          also watch with a living eye: one sharp point that rests, jumps and follows (eye.mp4)
+  --ear          also listen with a living ear: sides, beginnings, and which sound it is with. With --eye it calls the eye
   --prompt       also write prompt.md, ready to paste into any assistant
   --fit N        keep prompt.md within N characters, leaving out the smallest things
 ";
@@ -44,13 +45,14 @@ struct Ask {
     words: Option<PathBuf>,
     all: bool,
     eye: bool,
+    ear: bool,
     prompt: bool,
     fit: Option<usize>,
     live: Option<live::Seat>,
 }
 
 fn ask() -> media::Result<Ask> {
-    let mut a = Ask { film: PathBuf::new(), out: None, looks: None, from: 0.0, to: None, words: None, all: false, eye: false, prompt: false, fit: None, live: None };
+    let mut a = Ask { film: PathBuf::new(), out: None, looks: None, from: 0.0, to: None, words: None, all: false, eye: false, ear: false, prompt: false, fit: None, live: None };
     let (mut window, mut seconds, mut area) = (None, 30.0, None);
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
@@ -72,6 +74,7 @@ fn ask() -> media::Result<Ask> {
             "--words" => a.words = Some(value()?.into()),
             "--all" => a.all = true,
             "--eye" => a.eye = true,
+            "--ear" => a.ear = true,
             "--prompt" => a.prompt = true,
             "--fit" => (a.prompt, a.fit) = (true, Some(number(value()?)? as usize)),
             "--help" | "-h" => return Err(HELP.into()),
@@ -130,13 +133,23 @@ fn run(a: &Ask) -> media::Result<()> {
     };
     events.extend(pulse.events(a.from));
     let mut eye = String::new();
+    // What the eye is called by: the sounds the living ear turned to, or else every sudden sound.
+    let mut calls: Vec<(f64, f32)> = heard.events.iter().filter(|e| e.kind == "hit").map(|e| (e.start - a.from, e.weight)).collect();
+    if a.ear && info.sound {
+        const RATE: u32 = 32000;
+        let both = media::sound(&a.film, RATE, 2, piece)?;
+        let one = |side: usize| both.iter().skip(side).step_by(2).copied().collect::<Vec<f32>>();
+        let ear = ears::living::live(&one(0), &one(1), RATE);
+        eye = format!("{}\n", ear.sentence());
+        events.extend(ear.events(a.from));
+        calls = ear.pulls;
+    }
     if a.eye && info.picture.is_some() {
-        let sudden: Vec<(f64, f32)> = heard.events.iter().filter(|e| e.kind == "hit").map(|e| (e.start - a.from, e.weight)).collect();
-        let gaze = eyes::gaze::live(&a.film, &info, piece, &sudden)?;
+        let gaze = eyes::gaze::live(&a.film, &info, piece, &calls)?;
         let film = out.join("eye.mp4");
         gaze.show(&a.film, &info, piece, &film)?;
         events.extend(gaze.events(a.from));
-        eye = format!("{}; {} shows what it saw\n", gaze.sentence(), film.display());
+        eye += &format!("{}; {} shows what it saw\n", gaze.sentence(), film.display());
     }
     let sheet = out.join("score.jpg");
     score::draw(seen.as_ref(), &heard, print.as_ref(), &pulse.line, a.from, to).save(&sheet)?;

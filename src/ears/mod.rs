@@ -3,6 +3,7 @@
 mod beat;
 mod fft;
 mod level;
+pub mod living;
 mod onset;
 mod pitch;
 #[cfg(test)]
