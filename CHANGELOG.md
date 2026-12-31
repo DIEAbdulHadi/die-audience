@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- `--prompt` writes `prompt.md`: how to read the timeline, the timeline itself and a place for your question. `--fit N` keeps it within N characters.
+- `PROMPT.md`, a text to paste into an assistant that can run commands.
+- A hit or ringing sound with one clear tone from 200 Hz up now says its frequency and note.
+- Fixed: high notes, from about 1,900 Hz, could be told an octave or more too low.
+- `docs/how-it-works.md`, from a sound in a room to a line of text.
+
 ## 0.1.0
 
 First version: cuts, camera, moving things, stillness, loudness, hits, beat, pitch, voice, words, one timeline and the picture sheets.

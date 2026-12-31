@@ -2,11 +2,17 @@
 
 ![The letters of AUDIENCE sit in a cinema and watch a ball fall, become a key and open a door. Below them the timeline is written, second by second.](docs/audience.svg)
 
-The word was already in there: au**DIE**nce, the people who watch and listen. Detect, Illustrate, Explain.
+The word was already in there: au**DIE**nce, the people who watch and listen. **DIE stands for Detect, Illustrate, Explain.**
 
-A model that reads text and pictures cannot open a film. The usual way round is one frame every few seconds plus the subtitles, and then everything between the frames is lost: how a ball lands, whether a cut sits on the beat, the mouse pointer that crossed the screen.
+* **Detect:** it measures every frame and the whole sound, and notes what changes and when.
+* **Illustrate:** it draws the film as pictures, with the paths of what moved.
+* **Explain:** it says each thing in a plain line with its time, which any model can read.
 
-DIE Audience looks at every frame and listens to the whole sound, and writes both into one timeline a model can read. The film up there is a real one, redrawn for this page, and the lines below it are its own, a little shortened. This is how it saw and heard those seven seconds:
+How a sound in a room ends up as a line of text, told without maths: [docs/how-it-works.md](docs/how-it-works.md).
+
+Many models cannot open a film. One frame every few seconds plus the subtitles loses everything between the frames: how a ball lands, whether a cut sits on the beat, the mouse pointer that crossed the screen.
+
+The film up there is a real one, redrawn for this page, and the lines below it are its own, a little shortened. This is how DIE Audience saw and heard those seven seconds:
 
 ![The score of the same film: colours, movement, cuts, sound, hits](docs/score.jpg)
 
@@ -36,7 +42,7 @@ makes a folder `film-seen` with:
 | `looks-1.jpg` ... | the chosen moments, with the path of each thing drawn on them |
 | `close-1.jpg` ... | the place that matters in each of them, larger |
 
-Give a model `timeline.txt` and the pictures. When a moment needs a closer look, ask for that piece alone:
+When a moment needs a closer look, ask for that piece alone:
 
 ```
 audience film.mp4 --from 4 --to 5.5 --looks 30
@@ -49,6 +55,14 @@ audience film.mp4 --from 4 --to 5.5 --looks 30
 | `--from S`, `--to S` | only this piece, in seconds |
 | `--words MODEL` | a whisper.cpp model file, to hear the words too |
 | `--all` | print the small things too |
+| `--prompt` | also write `prompt.md`, ready to paste |
+| `--fit N` | keep `prompt.md` within N characters |
+
+## Use it with any assistant
+
+**It can only read:** run `audience film.mp4 --prompt`, paste `film-seen/prompt.md`, type your question at the end, and attach the pictures it names if the assistant takes pictures. For a small free model add `--fit 6000`; the smallest things are left out first, and the text says how many lines are missing.
+
+**It can run commands:** paste [PROMPT.md](PROMPT.md). It checks what is installed, asks before installing anything, and does the rest.
 
 ## What you get
 
@@ -89,7 +103,7 @@ The line on a picture is the way something went until the next look, from violet
 **Ears**
 
 - silence, overall loudness (LUFS) and its real changes, fades at the end
-- sounds that begin suddenly, and what they are like: a low thump, a click, a ringing sound, a whoosh
+- sounds that begin suddenly, and what they are like: a low thump, a click, a ringing sound, a whoosh. When one tone stands out, its frequency and note
 - a steady beat and its tempo, held notes and melody with note names
 - stretches that sound like a voice, and sound that travels from left to right
 - the words that are said, with their times, if you give it a [whisper.cpp model](https://huggingface.co/ggerganov/whisper.cpp)
@@ -114,6 +128,7 @@ Eleven films is a small test. If it gets one of yours wrong, open an issue with 
 - It has no idea what a thing is. "Something orange, 5% of the picture" is as far as it goes. The model that looks at the sheets has to say that it is a ball.
 - Two things of the same colour that cross each other can swap paths.
 - A very fast camera swing is told as many things that move the same way.
+- A main tone is told only from 200 Hz up, and only one: not the chord, not the colour of the sound.
 - Tempo can come out at half or double. "Sounds like a voice" is a guess from pitch and rhythm.
 - Words come in phrases, and so do their times. I have tried English only.
 - The words need an ffmpeg that was built with whisper (`ffmpeg -filters` lists it).

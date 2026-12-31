@@ -82,3 +82,24 @@ impl Spectrum {
         (0..n / 2).map(|k| re[k].hypot(im[k]) * self.scale).collect()
     }
 }
+
+/// The strongest tone in an answer of `Spectrum::at`: its place in Hz, and the share (0 to 1) of all
+/// the energy over 50 Hz that lies in it. None when that share is under `least`, so noise names no tone.
+pub fn main_tone(m: &[f32], rate: f64, least: f64) -> Option<(f64, f64)> {
+    let hz = rate / (2 * m.len()) as f64;
+    let low = (50.0 / hz).ceil().max(1.0) as usize;
+    let power = |k: usize| (m[k] as f64).powi(2);
+    let top = (low..m.len().saturating_sub(1)).max_by(|a, b| m[*a].total_cmp(&m[*b]))?;
+    let total: f64 = (low..m.len()).map(power).sum();
+    // A Hann window spreads one pure tone over a few places, so its neighbours count with it.
+    let share = (top.saturating_sub(3).max(low)..(top + 4).min(m.len())).map(power).sum::<f64>() / total.max(1e-30);
+    if total < 1e-9 || share < least {
+        return None;
+    }
+    // A parabola through the logarithms finds the place between two points of the spectrum.
+    let l = |k: usize| (m[k] as f64).max(1e-12).ln();
+    let (a, b, c) = (l(top - 1), l(top), l(top + 1));
+    let bend = a - 2.0 * b + c;
+    let off = if bend < -1e-12 { (0.5 * (a - c) / bend).clamp(-0.5, 0.5) } else { 0.0 };
+    Some(((top as f64 + off) * hz, share))
+}

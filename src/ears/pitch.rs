@@ -1,6 +1,6 @@
 //! The pitch of the strongest voice or tone, its melody in words, and what sounds like a voice.
 
-use super::fft::{Fft, Spectrum};
+use super::fft::{Fft, Spectrum, main_tone};
 use super::level::db;
 use super::{Sound, ev, median};
 use crate::timeline::Event;
@@ -9,6 +9,9 @@ use std::f64::consts::TAU;
 const HOP: usize = 512;
 /// The longest period looked for, 55 Hz at 22050.
 const LAGS: usize = 400;
+/// Over this a period is only a few samples long, and YIN answers with an octave or more below.
+/// The spectrum places such a tone well, so it is asked instead when one tone rules the frame.
+const HIGH: f64 = 1900.0;
 
 #[derive(Clone, Copy, Default)]
 pub struct Pitch {
@@ -23,6 +26,7 @@ pub struct Pitch {
 /// `w` samples are compared with their later selves; `sure` is how much doubt is still a pitch.
 pub fn track(s: &Sound, w: usize, sure: f64) -> Vec<Pitch> {
     let fft = Fft::new(2048);
+    let spec = Spectrum::new(2048);
     let x = |i: usize| s.mono.get(i).copied().unwrap_or(0.0);
     (0..s.mono.len() / HOP)
         .map(|f| {
@@ -42,6 +46,10 @@ pub fn track(s: &Sound, w: usize, sure: f64) -> Vec<Pitch> {
             let square = |i: usize| (x(i) as f64).powi(2);
             let first: f64 = (from..from + w).map(square).sum();
             let level = db(first / w as f64);
+            let high = main_tone(&spec.at(&s.mono, from + w / 2), s.rate as f64, 0.6).filter(|t| t.0 >= HIGH && level > -60.0);
+            if let Some((hz, share)) = high {
+                return Pitch { hz, doubt: 1.0 - share, db: level };
+            }
             let mut later = first;
             let mut sum = 0.0;
             let mut d = vec![1.0f64; LAGS];
@@ -227,5 +235,5 @@ pub fn level_of(p: &[Pitch], rate: u32, from: f64, to: f64) -> Option<String> {
     let mid = median(&v)?;
     let steady = v.iter().filter(|m| (*m - mid).abs() < 0.4).count() as f64 >= (to - from) * rate as f64 / HOP as f64 * 0.85;
     let db_ok = p.iter().any(|f| f.db > -60.0);
-    (steady && db_ok).then(|| note(mid))
+    (steady && db_ok).then(|| format!("{} ({:.0} Hz)", note(mid), 440.0 * 2f64.powf((mid - 69.0) / 12.0)))
 }

@@ -4,6 +4,7 @@ mod draw;
 mod ears;
 mod eyes;
 mod media;
+mod prompt;
 mod score;
 mod timeline;
 
@@ -23,6 +24,8 @@ Watches every frame, listens to the sound, and writes one timeline of both.
   --to S         stop here
   --words MODEL  a whisper.cpp model file, to hear the words too
   --all          print the small things too
+  --prompt       also write prompt.md, ready to paste into any assistant
+  --fit N        keep prompt.md within N characters, leaving out the smallest things
 ";
 
 struct Ask {
@@ -33,10 +36,12 @@ struct Ask {
     to: Option<f64>,
     words: Option<PathBuf>,
     all: bool,
+    prompt: bool,
+    fit: Option<usize>,
 }
 
 fn ask() -> media::Result<Ask> {
-    let mut a = Ask { film: PathBuf::new(), out: None, looks: None, from: 0.0, to: None, words: None, all: false };
+    let mut a = Ask { film: PathBuf::new(), out: None, looks: None, from: 0.0, to: None, words: None, all: false, prompt: false, fit: None };
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         let name = arg.to_string_lossy().into_owned();
@@ -49,6 +54,8 @@ fn ask() -> media::Result<Ask> {
             "--to" => a.to = Some(number(value()?)?),
             "--words" => a.words = Some(value()?.into()),
             "--all" => a.all = true,
+            "--prompt" => a.prompt = true,
+            "--fit" => (a.prompt, a.fit) = (true, Some(number(value()?)? as usize)),
             "--help" | "-h" => return Err(HELP.into()),
             n if n.starts_with("--") => return Err(format!("{n} is not known\n\n{HELP}")),
             _ if a.film.as_os_str().is_empty() => a.film = arg.into(),
@@ -108,9 +115,11 @@ fn run(a: &Ask) -> media::Result<()> {
     if let Some(t) = together {
         text += &format!("{t}\n");
     }
-    let shown = events.iter().filter(|e| a.all || e.weight >= 0.4).count();
+    let head = text.clone();
+    let told: Vec<&Event> = events.iter().filter(|e| a.all || e.weight >= 0.4).collect();
+    let shown = told.len();
     text += &format!("{shown} of {} things noticed{}\n\n", events.len(), if shown < events.len() { " (--all shows the small ones too, timeline.json has them)" } else { "" });
-    for e in events.iter().filter(|e| a.all || e.weight >= 0.4) {
+    for e in &told {
         text += &e.line();
         text.push('\n');
     }
@@ -123,6 +132,12 @@ fn run(a: &Ask) -> media::Result<()> {
     write(&out.join("timeline.txt"), &text)?;
     write(&out.join("timeline.json"), &timeline::json(&events))?;
     print!("{text}");
+    if a.prompt {
+        let names: Vec<String> = pictures.iter().filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned())).collect();
+        let to = out.join("prompt.md");
+        write(&to, &prompt::prompt(&head, &told, &names, a.fit)?)?;
+        println!("\nTo paste into an assistant: {}", to.display());
+    }
     Ok(())
 }
 

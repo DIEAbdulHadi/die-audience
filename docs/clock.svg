@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 215" width="720" height="215" font-family="system-ui, sans-serif" font-size="14">
+<title>What the eyes and the ears noticed, on one line of time</title>
+<rect width="720" height="215" rx="12" fill="#1a1426"/>
+<text x="30" y="30" fill="#ece6f5">One clock for both (the first 2 seconds)</text>
+<text x="30" y="80" fill="#ece6f5">see</text>
+<text x="30" y="140" fill="#ece6f5">hear</text>
+<rect x="110.0" y="125" width="290.0" height="22" rx="4" fill="#d9539f"/>
+<text x="116.0" y="119" fill="#ece6f5">silence</text>
+<rect x="187.4" y="65" width="212.6" height="22" rx="4" fill="#8d5ee8"/>
+<text x="193.43" y="59" fill="#ece6f5">something falls</text>
+<rect x="400.0" y="125" width="4.0" height="22" rx="4" fill="#d9539f"/>
+<text x="406.0" y="165" fill="#ece6f5">hit</text>
+<rect x="406.4" y="125" width="208.5" height="22" rx="4" fill="#d9539f"/>
+<text x="412.38" y="119" fill="#ece6f5">held note</text>
+<rect x="409.6" y="65" width="280.4" height="22" rx="4" fill="#8d5ee8"/>
+<text x="415.57" y="59" fill="#ece6f5">nothing moves</text>
+<text x="100" y="200" fill="#ece6f5">0 s</text>
+<text x="245.0" y="200" fill="#ece6f5">0.5 s</text>
+<text x="390" y="200" fill="#ece6f5">1 s</text>
+<text x="535.0" y="200" fill="#ece6f5">1.5 s</text>
+<text x="680" y="200" fill="#ece6f5">2 s</text>
+<path d="M400 50 V180" stroke="#ece6f5" stroke-dasharray="4 4"/>
+</svg>

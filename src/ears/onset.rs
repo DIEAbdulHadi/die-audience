@@ -1,7 +1,8 @@
 //! Sounds that begin suddenly, what they are like, and noise that sweeps past.
 
-use super::fft::Spectrum;
+use super::fft::{Spectrum, main_tone};
 use super::level::db;
+use super::pitch::{midi, note};
 use super::{Sound, ev, median};
 use crate::timeline::Event;
 
@@ -86,7 +87,7 @@ pub fn hits(s: &Sound, flux: &[f32], floor: f64) -> Vec<Hit> {
 }
 
 /// What a hit is like. Only the characters that the numbers show are named.
-fn character(s: &Sound, spec: &Spectrum, h: Hit) -> (&'static str, String) {
+fn character(s: &Sound, spec: &Spectrum, long: &Spectrum, h: Hit) -> (&'static str, String) {
     let rate = s.rate as f64;
     let at = (h.time * rate) as usize;
     let w = (rate * 0.01) as usize;
@@ -104,19 +105,26 @@ fn character(s: &Sound, spec: &Spectrum, h: Hit) -> (&'static str, String) {
     let flat = (band.iter().map(|v| v.ln()).sum::<f64>() / band.len() as f64).exp() / (band.iter().sum::<f64>() / band.len() as f64);
     let centre = p.iter().enumerate().map(|(k, v)| k as f64 * hz * v).sum::<f64>() / total;
     let numbers = format!("rises {:.0} dB, dies in {dies:.2} s", h.rise.max(0.0));
+    // A click or noise has no tone of its own. For the rest, one is named only when it holds half
+    // of everything, and only from 200 Hz: under that a short rumble of noise looks the same as a
+    // tone. The finer spectrum is taken just after the start.
+    let tone = |numbers: String| match main_tone(&long.at(&s.mono, at + w + 2048), rate, 0.5).filter(|t| t.0 >= 200.0) {
+        Some((f, _)) => format!("{numbers}, main tone {f:.0} Hz ({})", note(midi(f))),
+        None => numbers,
+    };
     if low > 0.6 && dies < 0.6 {
-        ("low thump", format!("{numbers}, {:.0}% of it under 220 Hz", low * 100.0))
+        ("low thump", tone(format!("{numbers}, {:.0}% of it under 220 Hz", low * 100.0)))
     } else if dies <= 0.04 {
         ("sharp click", format!("{numbers}, centre {centre:.0} Hz"))
     } else if (0.35..1.45).contains(&dies) && flat < 0.05 && env[30] < peak * 0.4 {
-        ("ringing sound", numbers)
+        ("ringing sound", tone(numbers))
     } else if flat > 0.3 {
         (if dies < 0.4 { "short burst of noise" } else { "crash of noise" }, numbers)
     } else if dies >= 1.45 {
         // It never fell 20 dB while we listened, so nothing is said about how it dies.
-        ("sound that comes in and stays", format!("rises {:.0} dB, centre {centre:.0} Hz", h.rise))
+        ("sound that comes in and stays", tone(format!("rises {:.0} dB, centre {centre:.0} Hz", h.rise)))
     } else {
-        ("sudden sound", format!("{numbers}, centre {centre:.0} Hz"))
+        ("sudden sound", tone(format!("{numbers}, centre {centre:.0} Hz")))
     }
 }
 
@@ -126,14 +134,14 @@ pub fn tell(s: &Sound, hits: &[Hit], out: &mut Vec<Event>) {
     let room = ((seconds / 30.0 * 8.0).ceil() as usize).max(4);
     let mut best: Vec<Hit> = hits.iter().filter(|h| h.rise >= 7.0).copied().collect();
     best.sort_by(|a, b| b.strength.total_cmp(&a.strength));
-    let spec = Spectrum::new(2048);
+    let (spec, long) = (Spectrum::new(2048), Spectrum::new(4096));
     let mut told: Vec<f64> = Vec::new();
     for h in best {
         if told.len() >= room || told.iter().any(|t| (t - h.time).abs() < 0.8) {
             continue;
         }
         told.push(h.time);
-        let (what, numbers) = character(s, &spec, h);
+        let (what, numbers) = character(s, &spec, &long, h);
         // The step in level decides most of it, the newness of the sound the rest.
         let weight = (0.1 + h.rise / 30.0 + (h.strength - h.rise) / 360.0).min(0.95) as f32;
         out.push(ev(h.time, h.time, "hit", weight, format!("a {what} ({numbers})")));

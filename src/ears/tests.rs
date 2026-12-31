@@ -197,3 +197,65 @@ fn a_sliding_hum_in_syllables_sounds_like_a_voice() {
     sound(&h);
     assert!(!of(&h, "voice").is_empty(), "{}", lines(&h));
 }
+
+/// The number before " Hz" that follows `before`.
+fn hz_after(text: &str, before: &str) -> f64 {
+    text.split(before).nth(1).unwrap().split(" Hz").next().unwrap().parse().unwrap()
+}
+
+#[test]
+fn a_tone_above_2000_hz_is_not_told_an_octave_low() {
+    for (f, name) in [(2500.0, "D#7"), (3520.0, "A7"), (5000.0, "D#8")] {
+        let h = hear(&make(3.0, |t| 0.4 * (TAU * f * t).sin()), RATE);
+        sound(&h);
+        let m = of(&h, "melody");
+        assert!(m.len() == 1 && m[0].text.contains(name) && (hz_after(&m[0].text, "(") - f).abs() <= 2.0, "{f}: {}", lines(&h));
+        // Steady tones are looked for up to 5 kHz only, so the last one has no "tone" line.
+        assert!(of(&h, "tone").iter().all(|e| e.text.contains(name)) && (f >= 5000.0 || of(&h, "tone").len() == 1), "{f}: {}", lines(&h));
+    }
+}
+
+#[test]
+fn a_ringing_hit_has_its_main_tone() {
+    for (f, name) in [(220.0, "A3"), (440.0, "A4"), (1046.5, "C6"), (3520.0, "A7")] {
+        let ring = |t: f64| if t >= 1.0 { 0.7 * (TAU * f * (t - 1.0)).sin() * (-(t - 1.0) * 6.0).exp() } else { 0.0 };
+        let h = hear(&make(3.0, ring), RATE);
+        let hit = of(&h, "hit");
+        assert_eq!(hit.len(), 1, "{f}: {}", lines(&h));
+        assert!(hit[0].text.contains(&format!("({name})")) && (hz_after(&hit[0].text, "main tone ") - f).abs() <= 2.0, "{f}: {}", hit[0].line());
+    }
+}
+
+#[test]
+fn a_burst_of_noise_has_no_main_tone() {
+    let h = hear(&make(4.0, |t| if (1.7..1.9).contains(&t) { 0.6 * noise(t) } else { 0.0 }), RATE);
+    assert!(!of(&h, "hit").is_empty() && of(&h, "hit").iter().all(|e| !e.text.contains("main tone")), "{}", lines(&h));
+}
+
+/// Noise with only its low end left has tall places in its spectrum by chance. They are no tone.
+#[test]
+fn low_rumbling_noise_has_no_main_tone() {
+    for cut in [120.0, 300.0, 800.0] {
+        rumble(cut);
+    }
+}
+
+fn rumble(cut: f64) {
+    let mut low = [0.0; 4];
+    let k = 1.0 - (-TAU * cut / R).exp();
+    let sound: Vec<f32> = (0..(24.0 * R) as usize)
+        .flat_map(|i| {
+            let t = i as f64 / R;
+            let mut v = noise(t);
+            for l in &mut low {
+                *l += k * (v - *l);
+                v = *l;
+            }
+            [(if (t % 1.5) > 0.5 && (t % 1.5) < 0.7 { 4.0 * v } else { 0.0 }) as f32; 2]
+        })
+        .collect();
+    let h = hear(&sound, RATE);
+    assert!(of(&h, "hit").len() >= 5, "{}", lines(&h));
+    let named: Vec<String> = of(&h, "hit").iter().filter(|e| e.text.contains("main tone")).map(|e| e.line()).collect();
+    assert!(named.is_empty(), "{cut}: {named:?}");
+}
