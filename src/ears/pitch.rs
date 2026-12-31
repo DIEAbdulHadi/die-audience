@@ -2,11 +2,11 @@
 
 use super::fft::{Fft, Spectrum, main_tone};
 use super::level::db;
-use super::{Sound, ev, median};
+use super::{ev, median};
 use crate::timeline::Event;
 use std::f64::consts::TAU;
 
-const HOP: usize = 512;
+pub const HOP: usize = 512;
 /// The longest period looked for, 55 Hz at 22050.
 const LAGS: usize = 400;
 /// Over this a period is only a few samples long, and YIN answers with an octave or more below.
@@ -24,50 +24,59 @@ pub struct Pitch {
 
 /// YIN, with the products done through the FFT.
 /// `w` samples are compared with their later selves; `sure` is how much doubt is still a pitch.
-pub fn track(s: &Sound, w: usize, sure: f64) -> Vec<Pitch> {
-    let fft = Fft::new(2048);
-    let spec = Spectrum::new(2048);
-    let x = |i: usize| s.mono.get(i).copied().unwrap_or(0.0);
-    (0..s.mono.len() / HOP)
-        .map(|f| {
-            let from = f * HOP;
-            let (mut ar, mut ai) = (vec![0.0f32; 2048], vec![0.0f32; 2048]);
-            let (mut br, mut bi) = (vec![0.0f32; 2048], vec![0.0f32; 2048]);
-            (0..w).for_each(|i| ar[i] = x(from + i));
-            (0..w + LAGS).for_each(|i| br[i] = x(from + i));
-            fft.forward(&mut ar, &mut ai);
-            fft.forward(&mut br, &mut bi);
-            for k in 0..2048 {
-                let (re, im) = (ar[k] * br[k] + ai[k] * bi[k], ar[k] * bi[k] - ai[k] * br[k]);
-                br[k] = re;
-                bi[k] = im;
-            }
-            fft.inverse(&mut br, &mut bi);
-            let square = |i: usize| (x(i) as f64).powi(2);
-            let first: f64 = (from..from + w).map(square).sum();
-            let level = db(first / w as f64);
-            let high = main_tone(&spec.at(&s.mono, from + w / 2), s.rate as f64, 0.6).filter(|t| t.0 >= HIGH && level > -60.0);
-            if let Some((hz, share)) = high {
-                return Pitch { hz, doubt: 1.0 - share, db: level };
-            }
-            let mut later = first;
-            let mut sum = 0.0;
-            let mut d = vec![1.0f64; LAGS];
-            for t in 1..LAGS {
-                later += square(from + t + w - 1) - square(from + t - 1);
-                let diff = (first + later - 2.0 * br[t] as f64).max(0.0);
-                sum += diff;
-                d[t] = if sum > 1e-9 { diff * t as f64 / sum } else { 1.0 };
-            }
-            let low = s.rate as usize / 2000;
-            let dip = (low..LAGS - 1).find(|&t| d[t] < sure && d[t] <= d[t + 1]);
-            let Some(t) = dip.filter(|_| level > -60.0) else { return Pitch { hz: 0.0, doubt: 1.0, db: level } };
-            let (a, b, c) = (d[t - 1], d[t], d[t + 1]);
-            let bend = a - 2.0 * b + c;
-            let at = t as f64 + if bend > 1e-12 { (0.5 * (a - c) / bend).clamp(-0.5, 0.5) } else { 0.0 };
-            Pitch { hz: s.rate as f64 / at, doubt: b, db: level }
-        })
-        .collect()
+pub struct Tracker {
+    fft: Fft,
+    spec: Spectrum,
+    w: usize,
+    sure: f64,
+    rate: u32,
+}
+
+impl Tracker {
+    pub fn new(rate: u32, w: usize, sure: f64) -> Self {
+        Self { fft: Fft::new(2048), spec: Spectrum::new(2048), w, sure, rate }
+    }
+
+    /// The pitch of the frame that begins at `from` of the sound that is open.
+    pub fn frame(&self, mono: &[f32], from: usize) -> Pitch {
+        let (fft, spec, w, sure) = (&self.fft, &self.spec, self.w, self.sure);
+        let x = |i: usize| mono.get(i).copied().unwrap_or(0.0);
+        let (mut ar, mut ai) = (vec![0.0f32; 2048], vec![0.0f32; 2048]);
+        let (mut br, mut bi) = (vec![0.0f32; 2048], vec![0.0f32; 2048]);
+        (0..w).for_each(|i| ar[i] = x(from + i));
+        (0..w + LAGS).for_each(|i| br[i] = x(from + i));
+        fft.forward(&mut ar, &mut ai);
+        fft.forward(&mut br, &mut bi);
+        for k in 0..2048 {
+            let (re, im) = (ar[k] * br[k] + ai[k] * bi[k], ar[k] * bi[k] - ai[k] * br[k]);
+            br[k] = re;
+            bi[k] = im;
+        }
+        fft.inverse(&mut br, &mut bi);
+        let square = |i: usize| (x(i) as f64).powi(2);
+        let first: f64 = (from..from + w).map(square).sum();
+        let level = db(first / w as f64);
+        let high = main_tone(&spec.at(mono, from + w / 2), self.rate as f64, 0.6).filter(|t| t.0 >= HIGH && level > -60.0);
+        if let Some((hz, share)) = high {
+            return Pitch { hz, doubt: 1.0 - share, db: level };
+        }
+        let mut later = first;
+        let mut sum = 0.0;
+        let mut d = vec![1.0f64; LAGS];
+        for t in 1..LAGS {
+            later += square(from + t + w - 1) - square(from + t - 1);
+            let diff = (first + later - 2.0 * br[t] as f64).max(0.0);
+            sum += diff;
+            d[t] = if sum > 1e-9 { diff * t as f64 / sum } else { 1.0 };
+        }
+        let low = self.rate as usize / 2000;
+        let dip = (low..LAGS - 1).find(|&t| d[t] < sure && d[t] <= d[t + 1]);
+        let Some(t) = dip.filter(|_| level > -60.0) else { return Pitch { hz: 0.0, doubt: 1.0, db: level } };
+        let (a, b, c) = (d[t - 1], d[t], d[t + 1]);
+        let bend = a - 2.0 * b + c;
+        let at = t as f64 + if bend > 1e-12 { (0.5 * (a - c) / bend).clamp(-0.5, 0.5) } else { 0.0 };
+        Pitch { hz: self.rate as f64 / at, doubt: b, db: level }
+    }
 }
 
 pub fn midi(hz: f64) -> f64 {
@@ -86,7 +95,8 @@ fn time(frame: usize, rate: u32) -> f64 {
 }
 
 /// Stretches with one unbroken pitch line, told as a held note, a glide or a tune.
-pub fn melody(s: &Sound, p: &[Pitch], floor: f64, out: &mut Vec<Event>) {
+/// `samples`: how long the whole sound is.
+pub fn melody(samples: usize, rate: u32, p: &[Pitch], floor: f64, out: &mut Vec<Event>) {
     let clear = |f: &Pitch| (f.hz > 0.0 && f.db > floor).then(|| midi(f.hz));
     let line: Vec<Option<f64>> = (0..p.len())
         .map(|i| {
@@ -103,7 +113,7 @@ pub fn melody(s: &Sound, p: &[Pitch], floor: f64, out: &mut Vec<Event>) {
             _ => runs.push((i, i)),
         }
     }
-    let per = s.rate as f64 / HOP as f64;
+    let per = rate as f64 / HOP as f64;
     let mut told: Vec<(f64, Event)> = Vec::new();
     for (a, b) in runs {
         let v: Vec<f64> = line[a..=b].iter().flatten().copied().collect();
@@ -151,11 +161,11 @@ pub fn melody(s: &Sound, p: &[Pitch], floor: f64, out: &mut Vec<Event>) {
         };
         let doubt = p[a..=b].iter().map(|f| f.doubt).sum::<f64>() / (b - a + 1) as f64;
         let score = seconds.min(4.0) * (1.0 - doubt.min(0.5));
-        let start = time(a, s.rate);
+        let start = time(a, rate);
         told.push((score, ev(start, start + seconds, "melody", (0.4 + score / 10.0) as f32, text)));
     }
     told.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let room = ((s.mono.len() as f64 / s.rate as f64 / 30.0 * 6.0).ceil() as usize).max(3);
+    let room = ((samples as f64 / rate as f64 / 30.0 * 6.0).ceil() as usize).max(3);
     out.extend(told.into_iter().take(room).map(|t| t.1));
 }
 
@@ -184,21 +194,32 @@ fn syllables(env: &[f64], per: f64) -> f64 {
     inside / all
 }
 
+/// The voice band of each frame: its envelope and its share of all energy.
+pub struct Band {
+    spec: Spectrum,
+    a: usize,
+    b: usize,
+    pub done: Vec<(f64, f64)>,
+}
+
+impl Band {
+    pub fn new(rate: u32) -> Self {
+        let hz = rate as f64 / 1024.0;
+        Self { spec: Spectrum::new(1024), a: (300.0 / hz) as usize, b: (3400.0 / hz) as usize, done: Vec::new() }
+    }
+
+    /// The next frame, which begins at `from` of the sound that is open.
+    pub fn frame(&mut self, mono: &[f32], from: usize) {
+        let m = self.spec.at(mono, from + 256);
+        let e = |r: &[f32]| r.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+        let inside = e(&m[self.a..self.b]);
+        self.done.push((inside.sqrt(), inside / (e(&m) + 1e-12)));
+    }
+}
+
 /// Voice: harmonic pitch in the speaking range that keeps sliding, loudness that moves like syllables.
-pub fn voice(s: &Sound, p: &[Pitch], floor: f64, out: &mut Vec<Event>) {
-    let spec = Spectrum::new(1024);
-    let hz = s.rate as f64 / 1024.0;
-    let (a, b) = ((300.0 / hz) as usize, (3400.0 / hz) as usize);
-    // (envelope of the voice band, its share of all energy)
-    let band: Vec<(f64, f64)> = (0..p.len())
-        .map(|i| {
-            let m = spec.at(&s.mono, i * HOP + 256);
-            let e = |r: &[f32]| r.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
-            let inside = e(&m[a..b]);
-            (inside.sqrt(), inside / (e(&m) + 1e-12))
-        })
-        .collect();
-    let per = s.rate as f64 / HOP as f64;
+pub fn voice(rate: u32, p: &[Pitch], band: &[(f64, f64)], floor: f64, out: &mut Vec<Event>) {
+    let per = rate as f64 / HOP as f64;
     let (win, step) = ((2.0 * per) as usize, (0.5 * per) as usize);
     let mut spans: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;
@@ -221,7 +242,7 @@ pub fn voice(s: &Sound, p: &[Pitch], floor: f64, out: &mut Vec<Event>) {
         i += step;
     }
     for (a, b) in spans {
-        let (start, end) = (time(a, s.rate), time(b, s.rate));
+        let (start, end) = (time(a, rate), time(b, rate));
         let f: Vec<f64> = p[a..b].iter().filter(|f| f.doubt < 0.15 && (70.0..450.0).contains(&f.hz)).map(|f| f.hz).collect();
         let mid = median(&f).unwrap_or(0.0);
         let height = if mid < 165.0 { "low" } else if mid < 255.0 { "middle" } else { "high" };

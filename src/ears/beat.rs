@@ -1,7 +1,7 @@
 //! Is there a steady beat, how fast, and where does each beat fall.
 
 use super::onset::{HOP, Hit};
-use super::{Sound, ev, median};
+use super::{ev, median};
 use crate::timeline::Event;
 
 /// Onset strength: the flux over its own local average, a little smoothed.
@@ -74,8 +74,8 @@ fn track(x: &[f64], period: f64) -> Vec<usize> {
 }
 
 /// Finds the steady stretches, tells them and returns every beat time.
-pub fn beats(s: &Sound, flux: &[f32], hits: &[Hit], out: &mut Vec<Event>) -> Vec<f64> {
-    let per = s.rate as f64 / HOP as f64;
+pub fn beats(rate: u32, flux: &[f32], hits: &[Hit], out: &mut Vec<Event>) -> Vec<f64> {
+    let per = rate as f64 / HOP as f64;
     let x = pulse(flux);
     let win = (8.0 * per) as usize;
     let hop = (2.0 * per) as usize;

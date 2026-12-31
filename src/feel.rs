@@ -31,14 +31,49 @@ fn soften(v: &[f32], width: f64) -> Vec<f32> {
         .collect()
 }
 
-/// `sound` is one channel with `rate` values a second.
-pub fn pulse(seen: Option<&Seen>, sound: Option<(&[f32], u32)>, seconds: f64) -> Pulse {
+/// The power of the sound in each step of the line, taken while the sound goes past.
+pub struct Powers {
+    long: usize,
+    sum: f32,
+    count: usize,
+    done: Vec<f32>,
+}
+
+impl Powers {
+    /// The sound is one channel with `rate` values a second.
+    pub fn new(rate: u32) -> Self {
+        Self { long: ((rate as f64 * STEP) as usize).max(1), sum: 0.0, count: 0, done: Vec::new() }
+    }
+
+    pub fn push(&mut self, sound: &[f32]) {
+        for v in sound {
+            self.sum += v * v;
+            self.count += 1;
+            if self.count == self.long {
+                self.step();
+            }
+        }
+    }
+
+    fn step(&mut self) {
+        self.done.push(self.sum / self.count as f32);
+        (self.sum, self.count) = (0.0, 0);
+    }
+
+    pub fn close(mut self) -> Vec<f32> {
+        if self.count > 0 {
+            self.step();
+        }
+        self.done
+    }
+}
+
+/// `sound` is what `Powers` took from it.
+pub fn pulse(seen: Option<&Seen>, sound: Option<&[f32]>, seconds: f64) -> Pulse {
     let n = (seconds / STEP).ceil().max(1.0) as usize;
     let mut parts = [vec![0f32; n], vec![0f32; n], vec![0f32; n]];
-    if let Some((s, rate)) = sound {
-        let long = (rate as f64 * STEP) as usize;
-        for (to, part) in parts[0].iter_mut().zip(s.chunks(long.max(1))) {
-            let power = part.iter().map(|v| v * v).sum::<f32>() / part.len() as f32;
+    if let Some(powers) = sound {
+        for (to, power) in parts[0].iter_mut().zip(powers) {
             // From a whisper far away (-50 dB) to as loud as films get (-10 dB).
             *to = ((10.0 * (power + 1e-9).log10() + 50.0) / 40.0).clamp(0.0, 1.0);
         }
@@ -155,10 +190,16 @@ mod tests {
         levels.iter().flat_map(|(s, a)| (0..(s * 8000.0) as usize).map(move |i| a * (i as f32 * 0.3).sin())).collect()
     }
 
+    fn powers(sound: &[f32]) -> Vec<f32> {
+        let mut p = Powers::new(8000);
+        sound.chunks(333).for_each(|part| p.push(part));
+        p.close()
+    }
+
     #[test]
     fn quiet_then_loud_then_quiet_builds_and_lets_go() {
         let s = tone(&[(6.0, 0.005), (4.0, 0.5), (6.0, 0.005)]);
-        let p = pulse(None, Some((&s, 8000)), 16.0);
+        let p = pulse(None, Some(&powers(&s)), 16.0);
         let e = p.events(0.0);
         assert!(e.iter().any(|e| e.text.contains("builds") && e.text.contains("louder") && (5.0..9.5).contains(&e.end)), "{e:?}");
         assert!(e.iter().any(|e| e.text.contains("lets go") && e.text.contains("quieter")), "{e:?}");
@@ -168,7 +209,7 @@ mod tests {
     #[test]
     fn an_even_sound_has_one_line() {
         let s = tone(&[(10.0, 0.1)]);
-        let e = pulse(None, Some((&s, 8000)), 10.0).events(2.0);
+        let e = pulse(None, Some(&powers(&s)), 10.0).events(2.0);
         assert_eq!(e.len(), 1);
         assert!(e[0].text.contains("the same all through") && e[0].start == 2.0);
     }

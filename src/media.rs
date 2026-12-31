@@ -4,6 +4,7 @@
 use std::io::{BufReader, Read};
 use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
+use std::thread::JoinHandle;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -121,16 +122,66 @@ impl Drop for Frames {
     }
 }
 
-/// The whole sound, from -1 to 1, `channels` values for each moment, starting at the film's zero.
-pub fn sound(file: &Path, rate: u32, channels: u32, piece: Piece) -> Result<Vec<f32>> {
-    let mut c = tool("ffmpeg");
-    input(&mut c, file, piece);
-    c.args(["-vn", "-sn", "-af", "aresample=async=1:first_pts=0", "-ar", &rate.to_string(), "-ac", &channels.to_string(), "-f", "f32le", "-"]);
-    let out = c.output().map_err(|e| missing("ffmpeg", e))?;
-    if !out.status.success() {
-        return Err(format!("the sound cannot be read: {}", String::from_utf8_lossy(&out.stderr).trim()));
+/// Sound handed over a block at a time, so that a long film is never held whole.
+pub trait Blocks {
+    /// Puts the next values into `into`; false when the sound is over.
+    fn block(&mut self, into: &mut Vec<f32>) -> Result<bool>;
+}
+
+/// The sound, from -1 to 1, `channels` values for each moment, starting at the film's zero.
+pub struct Sound {
+    child: Child,
+    pipe: ChildStdout,
+    /// What ffmpeg had to say, read on the side so that it can never stand still waiting to be heard.
+    said: Option<JoinHandle<String>>,
+    raw: Vec<u8>,
+    /// Bytes of a value that has only half arrived.
+    held: usize,
+}
+
+impl Sound {
+    pub fn open(file: &Path, rate: u32, channels: u32, piece: Piece) -> Result<Self> {
+        let mut c = tool("ffmpeg");
+        input(&mut c, file, piece);
+        c.args(["-vn", "-sn", "-af", "aresample=async=1:first_pts=0", "-ar", &rate.to_string(), "-ac", &channels.to_string(), "-f", "f32le", "-"]);
+        let mut child = c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| missing("ffmpeg", e))?;
+        let pipe = child.stdout.take().ok_or("ffmpeg gave no sound")?;
+        let mut err = child.stderr.take().ok_or("ffmpeg gave no sound")?;
+        let said = std::thread::spawn(move || {
+            let (mut last, mut part) = (Vec::new(), [0u8; 4096]);
+            while let Ok(n @ 1..) = err.read(&mut part) {
+                last.extend_from_slice(&part[..n]);
+                let over = last.len().saturating_sub(4096);
+                last.drain(..over);
+            }
+            String::from_utf8_lossy(&last).trim().to_string()
+        });
+        Ok(Self { child, pipe, said: Some(said), raw: vec![0; 1 << 18], held: 0 })
     }
-    Ok(out.stdout.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).map(|v| if v.is_finite() { v } else { 0.0 }).collect())
+}
+
+impl Blocks for Sound {
+    fn block(&mut self, into: &mut Vec<f32>) -> Result<bool> {
+        let got = self.pipe.read(&mut self.raw[self.held..]).map_err(|e| format!("the sound cannot be read: {e}"))?;
+        if got == 0 {
+            let ok = self.child.wait().map_err(|e| format!("ffmpeg: {e}"))?.success();
+            let said = self.said.take().and_then(|t| t.join().ok()).unwrap_or_default();
+            return if ok { Ok(false) } else { Err(format!("the sound cannot be read: {said}")) };
+        }
+        let have = self.held + got;
+        let whole = have / 4 * 4;
+        into.extend(self.raw[..whole].chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).map(|v| if v.is_finite() { v } else { 0.0 }));
+        self.raw.copy_within(whole..have, 0);
+        self.held = have - whole;
+        Ok(true)
+    }
+}
+
+impl Drop for Sound {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 #[cfg(test)]

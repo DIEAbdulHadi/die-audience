@@ -11,10 +11,11 @@ mod score;
 mod timeline;
 
 use std::path::{Path, PathBuf};
+use media::Blocks;
 use timeline::{Event, stamp};
 
-/// Seconds of film that are taken in at once.
-const LONGEST: f64 = 1800.0;
+/// The longest stretch of a live window that is kept at once.
+const LIVE_LONGEST: f64 = 1800.0;
 
 const HELP: &str = "audience FILM [options]
 audience --live TITLE [options]
@@ -61,7 +62,7 @@ fn ask() -> media::Result<Ask> {
         let number = |v: std::ffi::OsString| v.to_string_lossy().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or(format!("{name} needs a number"));
         match name.as_str() {
             "--live" => window = Some(value()?.to_string_lossy().trim().to_string()).filter(|w| !w.is_empty()),
-            "--for" => seconds = number(value()?)?.clamp(1.0, LONGEST),
+            "--for" => seconds = number(value()?)?.clamp(1.0, LIVE_LONGEST),
             "--area" => {
                 let v = value()?.to_string_lossy().into_owned();
                 let n: Vec<u32> = v.split(',').filter_map(|n| n.trim().parse().ok()).collect();
@@ -99,9 +100,6 @@ fn run(a: &Ask) -> media::Result<()> {
     if info.seconds < 0.1 && info.picture.is_some() {
         return Err("this is a still picture, nothing happens in it".into());
     }
-    if to - a.from > LONGEST {
-        return Err(format!("{:.0} minutes at once would fill the memory; take pieces of up to {:.0} minutes with --from and --to", (to - a.from) / 60.0, LONGEST / 60.0));
-    }
     if a.from >= to {
         return Err(format!("there is nothing between {} and {}; the film is {:.1} seconds long", a.from, to, info.seconds));
     }
@@ -125,11 +123,20 @@ fn run(a: &Ask) -> media::Result<()> {
         pictures = eyes::looks::draw(s, &a.film, &info, piece, &eyes::looks::choose(s, budget), &out)?;
     }
     let together = seen.as_ref().and_then(|s| rhythm(s, &heard, a.from, to));
-    let print = if info.sound { Some(ears::voiceprint(&a.film, piece)?) } else { None };
+    let print = if info.sound { Some(ears::voiceprint(&a.film, piece, &score::times(a.from, to))?) } else { None };
     let pulse = {
         const RATE: u32 = 8000;
-        let sound = if info.sound { Some(media::sound(&a.film, RATE, 1, piece)?) } else { None };
-        feel::pulse(seen.as_ref(), sound.as_deref().map(|s| (s, RATE)), to - a.from)
+        let mut powers = None;
+        if info.sound {
+            let mut sound = media::Sound::open(&a.film, RATE, 1, piece)?;
+            let (mut block, mut taken) = (Vec::new(), feel::Powers::new(RATE));
+            while sound.block(&mut block)? {
+                taken.push(&block);
+                block.clear();
+            }
+            powers = Some(taken.close());
+        }
+        feel::pulse(seen.as_ref(), powers.as_deref(), to - a.from)
     };
     events.extend(pulse.events(a.from));
     let mut eye = String::new();
@@ -137,9 +144,7 @@ fn run(a: &Ask) -> media::Result<()> {
     let mut calls: Vec<(f64, f32)> = heard.events.iter().filter(|e| e.kind == "hit").map(|e| (e.start - a.from, e.weight)).collect();
     if a.ear && info.sound {
         const RATE: u32 = 32000;
-        let both = media::sound(&a.film, RATE, 2, piece)?;
-        let one = |side: usize| both.iter().skip(side).step_by(2).copied().collect::<Vec<f32>>();
-        let ear = ears::living::live(&one(0), &one(1), RATE);
+        let ear = ears::living::live_from(&mut media::Sound::open(&a.film, RATE, 2, piece)?, RATE)?;
         eye = format!("{}\n", ear.sentence());
         events.extend(ear.events(a.from));
         calls = ear.pulls;

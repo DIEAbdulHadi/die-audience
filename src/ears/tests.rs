@@ -1,12 +1,37 @@
 //! Sounds made here, where the truth is known.
 
 use super::*;
+use crate::media::{Blocks, Result};
 use std::f64::consts::TAU;
 
 const R: f64 = RATE as f64;
 
 fn make(seconds: f64, f: impl Fn(f64) -> f64) -> Vec<f32> {
     (0..(seconds * R) as usize).flat_map(|i| [f(i as f64 / R) as f32; 2]).collect()
+}
+
+/// Sound that arrives so many values at a time.
+struct Fed<'a> {
+    left: &'a [f32],
+    size: usize,
+}
+
+impl Blocks for Fed<'_> {
+    fn block(&mut self, into: &mut Vec<f32>) -> Result<bool> {
+        let (now, rest) = self.left.split_at(self.size.min(self.left.len()));
+        into.extend_from_slice(now);
+        self.left = rest;
+        Ok(!now.is_empty())
+    }
+}
+
+fn hear_fed(both: &[f32], rate: u32, size: usize) -> Heard {
+    super::hear(&|| Ok(Box::new(Fed { left: both, size }) as Box<dyn Blocks>), rate).unwrap()
+}
+
+/// An odd number of values at a time, so that borders fall everywhere, also between left and right.
+fn hear(both: &[f32], rate: u32) -> Heard {
+    hear_fed(both, rate, 9973)
 }
 
 /// The same every run: noise from the time itself.
@@ -258,4 +283,72 @@ fn rumble(cut: f64) {
     assert!(of(&h, "hit").len() >= 5, "{}", lines(&h));
     let named: Vec<String> = of(&h, "hit").iter().filter(|e| e.text.contains("main tone")).map(|e| e.line()).collect();
     assert!(named.is_empty(), "{cut}: {named:?}");
+}
+
+/// Clicks around the places where the sound that lies behind is let go (every 65 536 moments)
+/// and around the borders between two blocks.
+fn borders() -> (Vec<f64>, Vec<f32>) {
+    let mut at = Vec::new();
+    for (k, off) in [(1, 0), (2, -1), (3, 1), (4, -600), (5, 600), (6, 0)] {
+        at.push((k as f64 * 65536.0 + off as f64) / R);
+    }
+    let x = make(20.0, |t| {
+        let click = at.iter().map(|a| if (*a..a + 0.02).contains(&t) { 0.7 * noise(t) * (-(t - a) * 200.0).exp() } else { 0.0 }).sum::<f64>();
+        click + 0.003 * (TAU * 200.0 * t).sin()
+    });
+    (at, x)
+}
+
+#[test]
+fn a_hit_on_or_beside_a_border_is_told_once() {
+    let (at, x) = borders();
+    for size in [2 * 65536, 4096, 2 * 65536 + 1] {
+        let h = hear_fed(&x, RATE, size);
+        for a in &at {
+            assert_eq!(h.hits.iter().filter(|t| (*t - a).abs() < 0.04).count(), 1, "at {a}, blocks of {size}: {:?}", h.hits);
+        }
+        assert_eq!(h.hits.len(), at.len(), "{:?}", h.hits);
+    }
+}
+
+#[test]
+fn heard_in_small_blocks_is_the_same_as_heard_whole() {
+    let tune = make(40.0, |t| {
+        let note = [330.0, 392.0, 440.0, 523.0][(t / 0.5) as usize % 4];
+        let beat = (-(t % 0.5) * 30.0).exp();
+        match t {
+            t if t < 15.0 => 0.25 * (TAU * note * t).sin() + 0.3 * noise(t) * beat,
+            t if t < 17.0 => 0.0,
+            t if t < 25.0 => 0.3 * noise(t) * (std::f64::consts::PI * (t - 17.0) / 8.0).sin().powi(2),
+            t => 0.3 * (TAU * (200.0 + 80.0 * (7.0 * t).sin()) * t).sin() * (13.0 * t).sin().abs(),
+        }
+    });
+    let whole = hear_fed(&tune, RATE, tune.len());
+    for size in [1001, 65536, 300_000] {
+        let h = hear_fed(&tune, RATE, size);
+        assert_eq!(lines(&h), lines(&whole), "blocks of {size}");
+        assert!(h.hits == whole.hits && h.beats == whole.beats, "blocks of {size}");
+    }
+}
+
+#[test]
+fn the_sound_picture_of_a_long_film_keeps_only_what_is_asked_for() {
+    let x: Vec<f32> = (0..12 * RATE as usize).map(|i| if i > 6 * RATE as usize { (0.5 * (TAU * 1000.0 * i as f64 / R).sin()) as f32 } else { 0.0 }).collect();
+    let times: Vec<f64> = (0..120).map(|i| i as f64 * 0.1).collect();
+    let (whole, parts) = (print_of(&mut Fed { left: &x, size: x.len() }, 0.0, &times).unwrap(), print_of(&mut Fed { left: &x, size: 777 }, 0.0, &times).unwrap());
+    let loud = |p: &Voiceprint, t: f64| (0..100).map(|r| p.at(t, r as f32 / 99.0)).fold(0.0, f32::max);
+    for &t in &times {
+        assert!((0..100).all(|r| whole.at(t, r as f32 / 99.0) == parts.at(t, r as f32 / 99.0)), "{t}");
+    }
+    assert!(loud(&parts, 3.0) == 0.0 && loud(&parts, 9.0) > 0.5);
+    // Moments far apart: the sound between two of them is not lost.
+    let blip: Vec<f32> = (0..3000 * RATE as usize / 10).map(|_| 0.0).collect();
+    let mut blip = blip;
+    let at = 101 * RATE as usize;
+    for (i, v) in blip[at..at + 2000].iter_mut().enumerate() {
+        *v = (0.5 * (TAU * 1000.0 * i as f64 / R).sin()) as f32;
+    }
+    let far = [0.0, 100.0, 200.0, 2000.0];
+    let p = print_of(&mut Fed { left: &blip, size: 8192 }, 0.0, &far).unwrap();
+    assert!(loud(&p, 100.0) > 0.5 && loud(&p, 0.0) == 0.0 && loud(&p, 200.0) == 0.0);
 }

@@ -208,7 +208,7 @@ Eleven films is a small test. If it gets one of yours wrong, open an issue with 
 - Tempo can come out at half or double. "Sounds like a voice" is a guess from pitch and rhythm.
 - Words come in phrases, and so do their times. I have tried English only.
 - The words need an ffmpeg that was built with whisper (`ffmpeg -filters` lists it).
-- Half an hour at once is the limit. Take longer films in pieces.
+- A film may be as long as you like: 49 minutes at 360 by 640 took two and a half minutes on an eight core laptop, and the program itself stayed under 100 MB (ffmpeg, which reads the film, comes on top). `--live` stops after half an hour.
 
 ## Tests
 
