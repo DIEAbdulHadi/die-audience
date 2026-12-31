@@ -1,6 +1,6 @@
 //! How loud, when nothing is there, and from which side.
 
-use super::{Sound, ev, median};
+use super::{ev, median};
 use crate::timeline::Event;
 
 /// Loudness steps per second.
@@ -11,18 +11,11 @@ pub fn db(power: f64) -> f64 {
     10.0 * power.max(1e-12).log10()
 }
 
-/// Mean square of both sides in each 10 ms, with the largest value met in it.
+/// Mean square of both sides in one 10 ms block, with the largest value met in it.
 /// Sides are squared before they are joined, so opposite phases do not cancel.
-pub fn blocks(s: &Sound) -> Vec<(f64, f32)> {
-    let step = (s.rate as usize / STEPS).max(1);
-    s.left
-        .chunks(step)
-        .zip(s.right.chunks(step))
-        .map(|(l, r)| {
-            let power = l.iter().chain(r).map(|v| (*v as f64).powi(2)).sum::<f64>() / (l.len() + r.len()).max(1) as f64;
-            (power, l.iter().chain(r).fold(0.0f32, |m, v| m.max(v.abs())))
-        })
-        .collect()
+pub fn block(l: &[f32], r: &[f32]) -> (f64, f32) {
+    let power = l.iter().chain(r).map(|v| (*v as f64).powi(2)).sum::<f64>() / (l.len() + r.len()).max(1) as f64;
+    (power, l.iter().chain(r).fold(0.0f32, |m, v| m.max(v.abs())))
 }
 
 /// The level below which a block counts as quiet, set by how loud the loud parts are.
@@ -58,36 +51,43 @@ pub fn silences(blocks: &[(f64, f32)], floor: f64) -> Vec<(f64, f64, bool)> {
 }
 
 /// The two filters of ITU BS.1770, so that the level agrees with what other meters say.
-fn weighted(x: &[f32], rate: f64) -> Vec<f64> {
-    use std::f64::consts::PI;
-    let k = (PI * 1681.974450955533 / rate).tan();
-    let q = 0.7071752369554196;
-    let vh = 10f64.powf(3.999843853973347 / 20.0);
-    let vb = vh.powf(0.4996667741545416);
-    let a0 = 1.0 + k / q + k * k;
-    let shelf = [(vh + vb * k / q + k * k) / a0, 2.0 * (k * k - vh) / a0, (vh - vb * k / q + k * k) / a0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0];
-    let k = (PI * 38.13547087602444 / rate).tan();
-    let q = 0.5003270373238773;
-    let a0 = 1.0 + k / q + k * k;
-    let high = [1.0, -2.0, 1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0];
-    let mut out: Vec<f64> = x.iter().map(|v| *v as f64).collect();
-    for [b0, b1, b2, a1, a2] in [shelf, high] {
-        let (mut s1, mut s2) = (0.0, 0.0);
-        for v in out.iter_mut() {
-            let y = b0 * *v + s1;
-            s1 = b1 * *v - a1 * y + s2;
-            s2 = b2 * *v - a2 * y;
-            *v = y;
-        }
-    }
-    out
+/// They run on as the sound arrives, so a border between two reads changes nothing.
+pub struct Weighted {
+    filters: [[f64; 5]; 2],
+    state: [(f64, f64); 2],
 }
 
-/// Weighted power of each 10 ms, both sides added.
-pub fn loud_blocks(s: &Sound) -> Vec<f64> {
-    let step = (s.rate as usize / STEPS).max(1);
-    let (l, r) = (weighted(&s.left, s.rate as f64), weighted(&s.right, s.rate as f64));
-    l.chunks(step).zip(r.chunks(step)).map(|(l, r)| (l.iter().map(|v| v * v).sum::<f64>() + r.iter().map(|v| v * v).sum::<f64>()) / l.len().max(1) as f64).collect()
+impl Weighted {
+    pub fn new(rate: f64) -> Self {
+        use std::f64::consts::PI;
+        let k = (PI * 1681.974450955533 / rate).tan();
+        let q = 0.7071752369554196;
+        let vh = 10f64.powf(3.999843853973347 / 20.0);
+        let vb = vh.powf(0.4996667741545416);
+        let a0 = 1.0 + k / q + k * k;
+        let shelf = [(vh + vb * k / q + k * k) / a0, 2.0 * (k * k - vh) / a0, (vh - vb * k / q + k * k) / a0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0];
+        let k = (PI * 38.13547087602444 / rate).tan();
+        let q = 0.5003270373238773;
+        let a0 = 1.0 + k / q + k * k;
+        let high = [1.0, -2.0, 1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0];
+        Self { filters: [shelf, high], state: [(0.0, 0.0); 2] }
+    }
+
+    /// The sum of the squares of this stretch of one side, weighted.
+    pub fn energy(&mut self, x: &[f32]) -> f64 {
+        x.iter()
+            .map(|v| {
+                let mut v = *v as f64;
+                for ([b0, b1, b2, a1, a2], (s1, s2)) in self.filters.iter().zip(&mut self.state) {
+                    let y = b0 * v + *s1;
+                    *s1 = b1 * v - a1 * y + *s2;
+                    *s2 = b2 * v - a2 * y;
+                    v = y;
+                }
+                v * v
+            })
+            .sum()
+    }
 }
 
 fn lufs(power: f64) -> f64 {
@@ -201,20 +201,16 @@ fn ending(p: &[f64], all: f64, level: &impl Fn(usize, usize) -> f64, out: &mut V
     }
 }
 
-/// Times where the sound really travels between left and right, or sits on one side.
-pub fn sides(s: &Sound, floor: f64, out: &mut Vec<Event>) {
-    let step = (s.rate as usize / 20).max(1);
+/// Mean square of each side over one twentieth of a second.
+pub fn pan_power(l: &[f32], r: &[f32]) -> (f64, f64) {
     let power = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len().max(1) as f64;
+    (power(l), power(r))
+}
+
+/// Times where the sound really travels between left and right, or sits on one side.
+pub fn sides(powers: &[(f64, f64)], floor: f64, out: &mut Vec<Event>) {
     // -1 is fully left, 1 fully right; None where it is too quiet to say.
-    let pan: Vec<Option<f64>> = s
-        .left
-        .chunks(step)
-        .zip(s.right.chunks(step))
-        .map(|(l, r)| {
-            let (a, b) = (power(l), power(r));
-            (db((a + b) / 2.0) > floor).then(|| (b.sqrt() - a.sqrt()) / (a.sqrt() + b.sqrt()))
-        })
-        .collect();
+    let pan: Vec<Option<f64>> = powers.iter().map(|&(a, b)| (db((a + b) / 2.0) > floor).then(|| (b.sqrt() - a.sqrt()) / (a.sqrt() + b.sqrt()))).collect();
     let smooth: Vec<Option<f64>> = (0..pan.len())
         .map(|i| {
             let near: Vec<f64> = pan[i.saturating_sub(5)..(i + 6).min(pan.len())].iter().flatten().copied().collect();

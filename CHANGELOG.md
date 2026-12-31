@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- Films of any length. Picture and sound are now taken in a piece at a time and never held whole, so the limit of half an hour is gone.
+- In the drawing of a very long film, cuts, hits and beats are counted into bars, because single marks would run into each other.
+
 ## 0.5.0
 
 - `--ear` listens with a living ear: 40 bands for each ear that tire of what stays, the side of every sound from its first arrival, and attention for one sound at a time. Its way goes into the timeline as `listen`.

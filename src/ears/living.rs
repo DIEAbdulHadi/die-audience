@@ -6,6 +6,7 @@
 //! bands and from the level in the high ones, and only the first arrival is asked, so an echo does not move a sound.
 //! It is a model made after how ears work; it was not compared with what people say they hear.
 
+use crate::media::{Blocks, Result};
 use crate::timeline::{Event, Sense};
 use std::f64::consts::TAU;
 
@@ -380,32 +381,100 @@ fn attend(sounds: &[Sound]) -> Vec<Stay> {
 }
 
 /// Hears a whole piece of sound. Times are in seconds from its beginning.
+#[cfg(test)]
 pub fn live(left: &[f32], right: &[f32], rate: u32) -> LivingEar {
     in_pieces(left, right, rate, 120)
 }
 
 /// A long film is heard `length` seconds at a time, so the memory it needs does not grow with it. Every piece starts
 /// a little early, for the bands to get used to what is there, and goes on a little, for the last sounds to end.
+#[cfg(test)]
 fn in_pieces(left: &[f32], right: &[f32], rate: u32, length: usize) -> LivingEar {
-    const BEFORE: usize = 2;
-    const AFTER: usize = 10;
-    let n = left.len().max(right.len());
-    if n == 0 || rate < 1000 {
-        return LivingEar::default();
+    let mut pieces = Pieces::new(rate, length);
+    pieces.push(left, right);
+    pieces.close()
+}
+
+/// The living ear fed while the sound is still arriving, both sides 32 000 times a second or any other rate.
+pub fn live_from(sound: &mut dyn Blocks, rate: u32) -> Result<LivingEar> {
+    let mut pieces = Pieces::new(rate, 120);
+    let (mut raw, mut left, mut right) = (Vec::new(), Vec::new(), Vec::new());
+    while sound.block(&mut raw)? {
+        let pairs = raw.len() / 2;
+        left.extend(raw[..pairs * 2].iter().step_by(2));
+        right.extend(raw[..pairs * 2].iter().skip(1).step_by(2));
+        raw.drain(..pairs * 2);
+        pieces.push(&left, &right);
+        left.clear();
+        right.clear();
     }
-    let second = rate as usize;
-    let part = |x: &'_ [f32], a: usize, b: usize| x[a.min(x.len())..b.min(x.len())].to_vec();
-    let mut sounds = Vec::new();
-    for from in (0..n).step_by(length * second) {
+    Ok(pieces.close())
+}
+
+const BEFORE: usize = 2;
+const AFTER: usize = 10;
+
+/// The pieces of `in_pieces`, heard as soon as enough sound for one has arrived.
+struct Pieces {
+    rate: u32,
+    length: usize,
+    left: Vec<f32>,
+    right: Vec<f32>,
+    /// Which sample of the whole sound the two lists begin with.
+    first: usize,
+    /// Where the next piece begins.
+    from: usize,
+    sounds: Vec<Sound>,
+}
+
+impl Pieces {
+    fn new(rate: u32, length: usize) -> Self {
+        Self { rate, length, left: Vec::new(), right: Vec::new(), first: 0, from: 0, sounds: Vec::new() }
+    }
+
+    fn end(&self) -> usize {
+        self.first + self.left.len().max(self.right.len())
+    }
+
+    fn push(&mut self, left: &[f32], right: &[f32]) {
+        if self.rate < 1000 {
+            return;
+        }
+        self.left.extend_from_slice(left);
+        self.right.extend_from_slice(right);
+        let second = self.rate as usize;
+        while self.end() >= self.from + (self.length + AFTER) * second {
+            self.piece();
+        }
+    }
+
+    fn piece(&mut self) {
+        let (rate, second) = (self.rate, self.rate as usize);
+        let (from, n) = (self.from, self.end());
         let begin = from.saturating_sub(BEFORE * second);
-        let end = (from + (length + AFTER) * second).min(n);
-        let (early, late) = (begin as f64 / rate as f64, (from + length * second) as f64 / rate as f64);
-        let own = hear(&part(left, begin, end), &part(right, begin, end), rate).into_iter().map(|s| Sound { start: s.start + early, end: s.end + early, ..s });
-        sounds.extend(own.filter(|s| s.start >= from as f64 / rate as f64 && s.start < late));
+        let end = (from + (self.length + AFTER) * second).min(n);
+        let first = self.first;
+        let part = |x: &'_ [f32]| x[(begin - first).min(x.len())..(end - first).min(x.len())].to_vec();
+        let (early, late) = (begin as f64 / rate as f64, (from + self.length * second) as f64 / rate as f64);
+        let own = hear(&part(&self.left), &part(&self.right), rate).into_iter().map(|s| Sound { start: s.start + early, end: s.end + early, ..s });
+        self.sounds.extend(own.filter(|s| s.start >= from as f64 / rate as f64 && s.start < late));
+        self.from += self.length * second;
+        let gone = self.from.saturating_sub(BEFORE * second).saturating_sub(first);
+        self.left.drain(..gone.min(self.left.len()));
+        self.right.drain(..gone.min(self.right.len()));
+        self.first += gone;
     }
-    let way = attend(&sounds);
-    let pulls = way.iter().map(|w| (w.from, sounds[w.sound].stands)).collect();
-    LivingEar { sounds, way, pulls }
+
+    fn close(mut self) -> LivingEar {
+        if self.rate >= 1000 {
+            while self.from < self.end() {
+                self.piece();
+            }
+        }
+        let way = attend(&self.sounds);
+        let pulls = way.iter().map(|w| (w.from, self.sounds[w.sound].stands)).collect();
+        LivingEar { sounds: self.sounds, way, pulls }
+    }
 }
 
 /// Every sound that begins in one piece, in the order they begin.
@@ -649,6 +718,23 @@ mod tests {
         let line = |e: &LivingEar| e.sounds.iter().filter(|s| s.stands > 0.4).map(|s| ((s.start * 50.0).round() as i32, whereabouts(s.side))).collect::<Vec<_>>();
         assert!(line(&whole).len() >= 7, "{:?}", line(&whole));
         assert_eq!(line(&whole), line(&pieces));
+    }
+
+    #[test]
+    fn a_click_on_or_beside_a_border_is_told_once() {
+        let at = [3.99, 8.0, 12.01];
+        let x = make(15.0, |t| at.iter().map(|a| click(t, *a)).sum());
+        let e = in_pieces(&x, &x, RATE, 4);
+        assert_eq!(e.sounds.len(), at.len(), "{}", told(&e));
+        assert!(e.sounds.iter().zip(at).all(|(s, a)| (s.start - a).abs() < 0.02), "{}", told(&e));
+    }
+
+    #[test]
+    fn fed_little_by_little_it_hears_the_same() {
+        let x = make(300.0, |t| click(t, (t / 7.3).floor() * 7.3 + 1.0) + 0.002 * noise(t));
+        let mut pieces = Pieces::new(RATE, 120);
+        x.chunks(5000).for_each(|part| pieces.push(part, part));
+        assert_eq!(told(&pieces.close()), told(&live(&x, &x, RATE)));
     }
 
     #[test]
