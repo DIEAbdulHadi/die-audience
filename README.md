@@ -1,34 +1,14 @@
 # DIE Audience: let a language model watch a video
 
-DIE Audience turns a video into one timeline that can be read: what moves and how, where it cuts, what sounds, and when both happen together. It writes that timeline as text and JSON, and draws a few picture sheets to go with it.
+![The letters of AUDIENCE sit in a cinema and watch a ball fall, become a key and open a door. Below them the timeline is written, second by second.](docs/audience.svg)
 
-DIE stands for Detect, Illustrate, Explain. The word was already in there: au**die**nce, the people who watch and listen.
+The word was already in there: au**DIE**nce, the people who watch and listen. Detect, Illustrate, Explain.
 
-A model that reads text and pictures cannot open a film. The usual way round is one frame every few seconds plus the subtitles, and then everything between the frames is lost: how a ball lands, whether a cut sits on the beat, the mouse pointer that crossed the screen. DIE Audience looks at every frame and listens to the whole sound first, and only then decides which moments are worth a picture.
+A model that reads text and pictures cannot open a film. The usual way round is one frame every few seconds plus the subtitles, and then everything between the frames is lost: how a ball lands, whether a cut sits on the beat, the mouse pointer that crossed the screen.
 
-![The score of a seven second film: colours, movement, cuts, sound, hits](docs/score.jpg)
+DIE Audience looks at every frame and listens to the whole sound, and writes both into one timeline a model can read. The film up there is a real one, redrawn for this page, and the lines below it are its own, a little shortened. This is how it saw and heard those seven seconds:
 
-## What it notices
-
-**Eyes**
-
-- cuts, wipes, dissolves, fades, flashes, and light that changes while the picture stays
-- things that move: from where to where, how far, and how they start and land ("starts softly, goes 12% too far and comes back")
-- the camera: push in, pull back, pan, roll
-- things that appear, go away or change on the spot
-- stillness, and the tiny thing that moves in it, such as a mouse pointer
-
-**Ears**
-
-- silence, overall loudness (LUFS) and its real changes, fades at the end
-- sounds that begin suddenly, and what they are like: a low thump, a click, a ringing sound, a whoosh
-- a steady beat and its tempo, held notes and melody with note names
-- stretches that sound like a voice, and sound that travels from left to right
-- the words that are said, with their times, if you give it a [whisper.cpp model](https://huggingface.co/ggerganov/whisper.cpp)
-
-**Both together**
-
-- how many cuts fall on the start of a sound or on the beat, next to how many would do so by chance
+![The score of the same film: colours, movement, cuts, sound, hits](docs/score.jpg)
 
 ## Install
 
@@ -72,7 +52,7 @@ audience film.mp4 --from 4 --to 5.5 --looks 30
 
 ## What you get
 
-From a seven second film of a ball that becomes a key and opens a door:
+The film with the ball, the key and the door, as `timeline.txt` tells it:
 
 ```
 0:00.00 to 0:07.23   hear  loudness  the sound is loud overall (-14.4 LUFS)
@@ -95,6 +75,28 @@ The eye sees the ball reach the floor at 0:00.43. The ear hears it at 0:00.42. N
 ![Fifteen looks at the same film, with the paths of what moves drawn from violet to pink](docs/looks.jpg)
 
 The line on a picture is the way something went until the next look, from violet to pink. Dots that are close together mean slow. The yellow box is the part shown in `close`.
+
+## What it notices
+
+**Eyes**
+
+- cuts, wipes, dissolves, fades, flashes, and light that changes while the picture stays
+- things that move: from where to where, how far, and how they start and land ("starts softly, goes 12% too far and comes back")
+- the camera: push in, pull back, pan, roll
+- things that appear, go away or change on the spot
+- stillness, and the tiny thing that moves in it, such as a mouse pointer
+
+**Ears**
+
+- silence, overall loudness (LUFS) and its real changes, fades at the end
+- sounds that begin suddenly, and what they are like: a low thump, a click, a ringing sound, a whoosh
+- a steady beat and its tempo, held notes and melody with note names
+- stretches that sound like a voice, and sound that travels from left to right
+- the words that are said, with their times, if you give it a [whisper.cpp model](https://huggingface.co/ggerganov/whisper.cpp)
+
+**Both together**
+
+- how many cuts fall on the start of a sound or on the beat, next to how many would do so by chance
 
 ## How good is it?
 

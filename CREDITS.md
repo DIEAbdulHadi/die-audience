@@ -20,4 +20,4 @@ They are not included here. You install them yourself, and their own licences ap
 
 ## Pictures
 
-The film in `docs/` is my own.
+The film in `docs/` is my own, and so is the drawing `docs/audience.svg`. Its letters are drawn after [Literata](https://github.com/googlefonts/literata) (SIL Open Font License 1.1).
